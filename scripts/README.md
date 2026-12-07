@@ -107,3 +107,16 @@ about 23 MB per minute. `scripts/calls/` is pruned oldest-first to `CALLS_MAX_MB
 | `nova/google_login.py` | text-only Google login of Nova's Chrome (password on stdin, never stored) |
 | `nova/install_gws.sh` | install gws on native Termux (static musl build + proot resolv.conf wrapper) |
 | `meet/` | the meeting agent itself (formerly "Maya", E4): browser control, captions/chat reader, addressing rules |
+
+## Nova's demo hands (`scripts/demo/`, screen-share demos, in progress)
+Nova drives ONE browser tab like a person and sees it as TEXT: no screenshots, no video.
+- `screen.js` (injected into the tab): the screen map from the DOM + geometry: stable numbers `[n]` per control,
+  regions (POPUP first, MAIN in full lines, NAV/HEADER/SIDE as one compact line each), position words
+  (`@top-right`), table rows (`Edit (row "Globex")`), what is ABOVE/BELOW the fold. ~2k chars, ~80 ms on GitHub /
+  Wikipedia. Plus the visible cursor (eased glide), click ripple and highlight for the people watching.
+- `hands.py`: raw CDP over one websocket (no Playwright), REAL mouse/keyboard input. Commands: `state`, `find`,
+  `point`, `click`, `type` (one character at a time), `press`, `scroll`, `highlight`, `select`, `read`, `back`,
+  `goto`, `tabs`, `tab`, `follow <spoken words>` (point at the thing the words name, no model), `changes`.
+  Every action returns what changed on screen. `python -m scripts.demo.hands [--port 9333] [--tab x] <cmd>`;
+  `repl` = one command per line on stdin, JSON out.
+- Test: `python tests/test_demo_hands.py` (headless Chrome on port 9335 with a temp profile, against `tests/demo_app.html`).

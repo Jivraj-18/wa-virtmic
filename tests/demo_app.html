@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Ledgerly · Dashboard</title>
+<style>
+ body{margin:0;font:15px system-ui,sans-serif;color:#222;background:#f6f7f9}
+ header{display:flex;align-items:center;gap:24px;padding:12px 24px;background:#1f2937;color:#fff}
+ header a{color:#cbd5e1;text-decoration:none}header a[aria-current=page]{color:#fff;font-weight:600}
+ header .sp{flex:1} main{padding:24px;max-width:1100px}
+ .cards{display:flex;gap:16px}.card{background:#fff;border-radius:10px;padding:16px;flex:1;box-shadow:0 1px 3px #0002}
+ .card b{display:block;font-size:26px} table{width:100%;background:#fff;border-collapse:collapse;margin-top:12px}
+ td,th{padding:8px;border-bottom:1px solid #eee;text-align:left} .tall{height:900px}
+ dialog{border:0;border-radius:12px;box-shadow:0 10px 40px #0005;padding:24px;width:380px}
+ label{display:block;margin:10px 0 4px} input,select{width:100%;padding:6px}
+ .toast{position:fixed;bottom:20px;right:20px;background:#16a34a;color:#fff;padding:10px 16px;border-radius:8px}
+</style></head>
+<body>
+<header>
+  <strong>Ledgerly</strong>
+  <nav aria-label="Main"><a href="#dashboard" aria-current="page">Dashboard</a> &nbsp; <a href="#invoices">Invoices</a> &nbsp; <a href="#settings">Settings</a></nav>
+  <span class="sp"></span>
+  <button id="new" aria-label="New invoice">+ New</button>
+  <button aria-label="Account menu"><svg width="16" height="16"><circle cx="8" cy="8" r="7"/></svg></button>
+</header>
+<main id="view"></main>
+<dialog id="dlg" aria-label="New invoice">
+  <h2>New invoice</h2>
+  <label for="cust">Customer</label><input id="cust" placeholder="Company name">
+  <label for="amt">Amount</label><input id="amt" type="number" placeholder="0.00">
+  <label for="cur">Currency</label><select id="cur"><option>USD</option><option>EUR</option><option>KRW</option><option>INR</option></select>
+  <p><button id="save">Save invoice</button> <button id="cancel">Cancel</button></p>
+</dialog>
+<script>
+const invoices=[["Acme Corp","$1,200","Paid"],["Globex","$640","Overdue"],["Initech","$2,050","Draft"],["Umbrella","$310","Paid"],["Hooli","$990","Sent"]];
+function render(){
+  const r=location.hash.slice(1)||"dashboard", v=document.getElementById("view");
+  document.querySelectorAll("nav a").forEach(a=>a.toggleAttribute("aria-current",a.hash==="#"+r)||a.hash==="#"+r&&a.setAttribute("aria-current","page"));
+  document.querySelectorAll("nav a").forEach(a=>{a.hash==="#"+r?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current")});
+  document.title="Ledgerly · "+r[0].toUpperCase()+r.slice(1);
+  if(r==="dashboard") v.innerHTML=`<h1>Dashboard</h1><div class="cards">
+    <div class="card">Revenue this month<b>$5,190</b></div><div class="card">Overdue<b>1 invoice</b></div><div class="card">Customers<b>${invoices.length}</b></div></div>
+    <div class="tall"></div><h2>Monthly trend</h2><p>Revenue grew 12% over last month.</p><button>Load more</button>`;
+  if(r==="invoices"){ v.innerHTML=`<h1>Invoices</h1><input type="search" aria-label="Search invoices" placeholder="Search…" id="q">
+    <table><caption>All invoices</caption><tr><th>Customer</th><th>Amount</th><th>Status</th><th></th></tr>
+    ${invoices.map(i=>`<tr><td>${i[0]}</td><td>${i[1]}</td><td>${i[2]}</td><td><button>Edit</button></td></tr>`).join("")}</table>`;
+    const q=document.getElementById("q"); q.oninput=()=>document.querySelectorAll("table tr").forEach((tr,n)=>{if(n)tr.style.display=tr.innerText.toLowerCase().includes(q.value.toLowerCase())?"":"none"});}
+  if(r==="settings") v.innerHTML=`<h1>Settings</h1><label><input type="checkbox" id="rem"> Send payment reminders</label>
+    <label for="tz">Time zone</label><select id="tz"><option>UTC</option><option>Asia/Seoul</option><option>Asia/Kolkata</option></select>`;
+}
+addEventListener("hashchange",render); render();
+const d=document.getElementById("dlg");
+document.getElementById("new").onclick=()=>d.showModal();
+document.getElementById("cancel").onclick=()=>d.close();
+document.getElementById("save").onclick=()=>{invoices.push([cust.value||"New",(document.getElementById("cur").value)+" "+(amt.value||0),"Draft"]);d.close();
+  location.hash="#invoices";render();const t=document.createElement("div");t.className="toast";t.textContent="Invoice saved";document.body.append(t);setTimeout(()=>t.remove(),4000)};
+</script>
+</body></html>
