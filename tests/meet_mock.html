@@ -11,12 +11,34 @@
 <div id="call" hidden>
   <button aria-label="Chat with everyone" onclick="document.getElementById('chat').hidden=false">chat</button>
   <button aria-label="Leave call" onclick="log.push('left')">leave</button>
+  <button aria-label="Share screen" id="sharebtn" onclick="share()">present</button>
+  <div id="pres" hidden>You are presenting <button aria-label="Stop presenting" onclick="stopShare()">stop</button></div>
+  <video id="sv" muted hidden></video>
   <div id="chat" hidden>
     <textarea aria-label="Send a message" onkeydown="if(event.key==='Enter'){event.preventDefault();sent.push(this.value);this.value=''}"></textarea>
   </div>
 </div>
 <script>
   window.log = []; window.sent = [];
+  // screen sharing like Meet: getDisplayMedia on a real click; sampleShare() = mean colour of the shared picture
+  function share() {
+    navigator.mediaDevices.getDisplayMedia({video: true, audio: false}).then(s => {
+      window.shared = s; const t = s.getVideoTracks()[0];
+      log.push('share:' + t.getSettings().displaySurface);
+      document.getElementById('pres').hidden = false; document.getElementById('sharebtn').hidden = true;
+      const v = document.getElementById('sv'); v.srcObject = s; v.play(); t.onended = stopShare;
+    }, e => log.push('share_error:' + e.name));
+  }
+  function stopShare() {
+    if (window.shared) window.shared.getTracks().forEach(t => t.stop());
+    window.shared = null; log.push('share_stopped');
+    document.getElementById('pres').hidden = true; document.getElementById('sharebtn').hidden = false;
+  }
+  window.sampleShare = () => { const v = document.getElementById('sv'); if (!v.videoWidth) return null;
+    const c = document.createElement('canvas'); c.width = 64; c.height = 36; const x = c.getContext('2d');
+    x.drawImage(v, 0, 0, 64, 36); const d = x.getImageData(0, 0, 64, 36).data; let r = 0, g = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const n = d.length / 4; return [Math.round(r / n), Math.round(g / n), Math.round(b / n), v.videoWidth, v.videoHeight]; };
   function join() {
     log.push('join:' + document.querySelector('input').value);
     document.getElementById('prejoin').innerHTML = '<div>Asking to be let in...</div>';

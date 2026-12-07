@@ -81,7 +81,7 @@ def main():
     script = make_script(audio_dir)
     srv = S.serve(script, audio_dir, log_path)
     env = dict(os.environ, NOVA_SIM="1", NOVA_MEETINGS=str(run / "meetings"), NOVA_ATTACH_WAIT_MIN="0", MAYA_NAME="Nova",
-               NOVA_ANNOUNCE=str(run / "announce.json"), NOVA_WORK=str(run / "work"), NOVA_TASK_REQUESTERS="ravi,asha",
+               NOVA_ANNOUNCE=str(run / "announce.json"), NOVA_WORK=str(run / "work"), NOVA_PROJECTS=str(run / "projects.json"), NOVA_TASK_REQUESTERS="ravi,asha",
                NOVA_ENGINE=engine)
     (run / "announce.json").write_text("[]")
     stop, streams = threading.Event(), {}

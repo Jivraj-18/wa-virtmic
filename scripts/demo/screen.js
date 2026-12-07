@@ -384,7 +384,9 @@
     setTimeout(() => r.remove(), 600);
   }
   function highlight(i, ms = 1800) {
-    const e = el(i); if (!e) return false;
+    let e = el(i); if (!e) return false;
+    const tr = e.closest("tr,[role=row]");
+    if (tr && role(e) !== "heading") e = tr;             // a control in a table row: show the whole row
     const o = overlay(), r = e.getBoundingClientRect(), b = document.createElement("div");
     b.className = "nova-hl";
     b.style.cssText = `position:absolute;left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px;
@@ -456,10 +458,25 @@
     e.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
   }
-  function info(i) { const e = el(i); if (!e) return null; const ro = role(e); return { kind: ro, text: name(e), st: state(e, ro) }; }
+  // What would really get a click at (x, y): null if the element itself, else what covers it (a modal, a banner)
+  function covered(i, x, y) {
+    const e = el(i); if (!e) return "gone";
+    const t = document.elementFromPoint(x, y);
+    if (!t || e === t || e.contains(t) || t.contains(e) || (t.control && t.control === e) || (e.labels && [...e.labels].includes(t))) return null;
+    const box = t.closest("dialog,[role=dialog],[role=alertdialog],[aria-modal=true]");
+    if (box) return `the popup "${clean(name(box) || box.innerText, 40)}"`;
+    if (document.querySelector("dialog[open]") && !e.closest("dialog[open]")) return `the open popup "${clean(name(document.querySelector("dialog[open]")), 40)}"`;
+    return `${t.tagName.toLowerCase()} "${clean(t.innerText || name(t), 40)}"`;
+  }
+
+  function info(i) {
+    const e = el(i); if (!e) return null; const ro = role(e), tr = e.closest("tr,[role=row]");
+    const row = tr && ro !== "heading" ? clean([...(tr.cells || tr.children)].map(c => c.innerText).find(t => t && t.trim() && !c0(t, e)) || "", 30) : "";
+    return { kind: ro, text: name(e), st: state(e, ro), row };
+  }
   function read(i, n = 1500) { const e = i ? el(i) : document.querySelector("main") || document.body; return e ? clean(e.innerText, n) : null; }
 
-  window.__nova = { v: 1, snapshot, find, mentioned, moveTo, ripple, highlight, aim, scroll, settle, setValue, info, read,
+  window.__nova = { v: 1, snapshot, find, mentioned, moveTo, ripple, highlight, aim, scroll, settle, setValue, info, read, covered,
                     cursor: () => ({ x: cur.x, y: cur.y }), overlay };
   if (document.body) overlay(); else addEventListener("DOMContentLoaded", overlay);
 })();

@@ -108,7 +108,7 @@ about 23 MB per minute. `scripts/calls/` is pruned oldest-first to `CALLS_MAX_MB
 | `nova/install_gws.sh` | install gws on native Termux (static musl build + proot resolv.conf wrapper) |
 | `meet/` | the meeting agent itself (formerly "Maya", E4): browser control, captions/chat reader, addressing rules |
 
-## Nova's demo hands (`scripts/demo/`, screen-share demos, in progress)
+## Nova's screen-share demos (`scripts/demo/`; skill nova-meet)
 Nova drives ONE browser tab like a person and sees it as TEXT: no screenshots, no video.
 - `screen.js` (injected into the tab): the screen map from the DOM + geometry: stable numbers `[n]` per control,
   regions (POPUP first, MAIN in full lines, NAV/HEADER/SIDE as one compact line each), position words
@@ -119,4 +119,10 @@ Nova drives ONE browser tab like a person and sees it as TEXT: no screenshots, n
   `goto`, `tabs`, `tab`, `follow <spoken words>` (point at the thing the words name, no model), `changes`.
   Every action returns what changed on screen. `python -m scripts.demo.hands [--port 9333] [--tab x] <cmd>`;
   `repl` = one command per line on stdin, JSON out.
-- Test: `python tests/test_demo_hands.py` (headless Chrome on port 9335 with a temp profile, against `tests/demo_app.html`).
+- `director.py`: voice <-> hands. Her streamed words move the cursor to what she names; a hand-off while presenting
+  -> fast model plans hands commands (re-plans after a page/popup change or a blocked click, max 3 rounds), her
+  voice gets the screen back in plain words. Pre-plans when a client's sentence ends.
+- Meet: `browser.share_tab` / `stop_sharing` (no picker: Chrome flag + the tab renamed to `SHARE_MARK`);
+  `nova.py join --demo <url>`, `nova.py present <url>|now|stop`; by voice: "share your screen" / "stop sharing".
+- Tests: `tests/test_demo_hands.py`, `tests/test_demo_director.py`, `tests/test_demo_present.py`,
+  `tests/nova_sim/run_demo_sim.py` (full voice sim).

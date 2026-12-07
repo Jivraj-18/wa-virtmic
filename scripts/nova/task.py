@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE.parent))
 WORK = Path(os.environ.get("NOVA_WORK", str(Path.home() / "nova_work")))
 CONF = Path.home() / ".config" / "nova" / "tasks.json"
 TOKEN = Path.home() / ".config" / "nova" / "github_token"
-PROJECTS = Path.home() / ".config" / "nova" / "projects.json"   # what Nova built (repo, url, task) - her memory
+PROJECTS = Path(os.environ.get("NOVA_PROJECTS", str(Path.home() / ".config" / "nova" / "projects.json")))   # what Nova built (repo, url, task) - her memory; NOVA_PROJECTS = sims
 MODEL = os.environ.get("NOVA_TASK_MODEL", "sonnet")
 TIMEOUT = float(os.environ.get("NOVA_TASK_TIMEOUT", "2400"))   # self-updates (code + tests) take longer
 NAME = os.environ.get("MAYA_NAME", "Nova")

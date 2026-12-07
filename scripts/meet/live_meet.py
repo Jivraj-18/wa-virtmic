@@ -220,6 +220,13 @@ class MeetLiveAgent(LiveAgent):
         elif ev.get("type") in ("session.closed", "error"):   # why a session ended (drops seen 2026-11-25)
             self.log(f"live: {ev.get('type')} {json.dumps({k: v for k, v in ev.items() if k != 'session'})[:400]}")
         super()._on_event(ev)
+        # presenting: her words, as she says them, move the cursor to what they name (no model)
+        d = getattr(self.maya, "director", None) if self.maya else None
+        if d is not None and d.sharing and ev.get("type") == "session.output_transcript.delta":
+            try:
+                d.on_words(self._buf.get("AI", ""))
+            except Exception as e:
+                self.log(f"live: demo follow failed: {e}")
 
     WHO = {"CALLER": "HEARD", "AI": NAME.upper(), "TOOL": "BACKOFFICE"}
 
@@ -239,6 +246,19 @@ class MeetLiveAgent(LiveAgent):
                 self.on_line(who, text.strip())
             except Exception as e:
                 self.log(f"on_line hook failed: {type(e).__name__}: {e}")
+        d = getattr(self.maya, "director", None) if self.maya else None
+        if who == "CALLER" and d is not None and d.sharing:    # start planning before she even hands off
+            try:
+                d.on_heard(self._demo_convo())
+            except Exception as e:
+                self.log(f"live: demo pre-plan failed: {e}")
+
+    def _demo_convo(self):
+        """The conversation for her demo hands: HEARD (people) / NOVA lines, newest last, unfinished lines too."""
+        convo = [l.replace("CALLER: ", "HEARD: ", 1).replace("AI: ", f"{NAME.upper()}: ", 1) for l in self._lines[-14:]
+                 if not l.startswith("TOOL: ")]
+        return convo + [f"{'HEARD' if w == 'CALLER' else NAME.upper()}: {b.strip()}" for w, b in self._buf.items()
+                        if b.strip()]
 
     async def respond(self, instructions=None):
         self.log("live: respond() ignored (GPT-Live decides when to speak)")
@@ -275,6 +295,13 @@ class MeetLiveAgent(LiveAgent):
             heard = (self._buf.get("CALLER") or "").strip() or next(
                 (l.split(": ", 1)[1] for l in reversed(self._lines) if l.startswith("CALLER: ")), "")
             said = await self.maya.control(heard) if heard and len(heard.split()) <= 14 else None
+            d0 = getattr(self.maya, "director", None)
+            if not said and d0 is not None and not d0.sharing:
+                # a demo is ready but not on screen: asked to show it (any length), or she said she'd put it up
+                mine = (self._buf.get("AI") or "").strip() or next(
+                    (l.split(": ", 1)[1] for l in reversed(self._lines) if l.startswith("AI: ")), "")
+                if any(SHOW_RX.search(x or "") for x in (heard, mine)):
+                    said = await self.maya.control("share my screen")
             if said:
                 if dc.readyState == "open":
                     dc.send(json.dumps({"type": "session.commentary.append", "delegation_id": did, "content": said}))
@@ -283,6 +310,24 @@ class MeetLiveAgent(LiveAgent):
         def send(kind, content):
             if dc.readyState == "open":
                 dc.send(json.dumps({"type": f"session.{kind}.append", "delegation_id": did, "content": content}))
+        d = getattr(self.maya, "director", None) if self.maya else None
+        if d is not None and d.sharing:      # presenting: the screen first (her hands), the back office otherwise
+            send("thinking", "Your hands are on it (about a second). If you haven't yet, say ONE short line like "
+                             "\"let me show you\", then wait.")
+            t0 = time.time()
+            convo = self._demo_convo()
+            try:
+                text = await d.handle(convo)
+            except Exception as e:
+                self.log(f"live: demo hands failed: {type(e).__name__}: {e}")
+                text = "[your screen] Your hands hit a problem; say so briefly and describe what's on screen."
+            if text is not None:
+                st = d.stats[-1] if d.stats else {}
+                self.say("TOOL", f"hands in {time.time() - t0:.1f}s: {st.get('do')}")
+                self.maya.event("demo_hands", s=round(time.time() - t0, 2), **{k: v for k, v in st.items() if k != "do"},
+                                do=st.get("do"))
+                send("commentary", text)
+                return
         who = ""
         if self.maya:
             sp, _ = self.maya.caption_now()
@@ -297,6 +342,21 @@ class MeetLiveAgent(LiveAgent):
         if self.maya:
             self.maya.event("desk", ok=ok, text=text, s=round(time.time() - t0, 1))
         send("commentary", text if ok else "Sorry, my back office ran into a problem with that.")
+
+
+# "share your screen", "put my screen up", "pull up the app", "show us the invoices", "start the demo", "let me show you"
+SHOW_RX = re.compile(r"\b(share|present|put|bring|pull)\b.{0,25}\b(screen|app|demo|it up|up)\b|\bscreen up\b"
+                     r"|\bshow (us|me|them|everyone|you)\b|\b(start|begin|do) (the |a |your )?(demo|presentation)\b"
+                     r"|\blet me show\b", re.I)
+
+
+def demo_rules(director) -> str:
+    """Instructions for a meeting where Nova has a demo tab ready (scripts/demo/director.py)."""
+    from demo.director import DEMO_RULES
+    what = director.url or "your demo"
+    notes = f"\nWhat it is: {director.notes[:800]}" if director.notes else ""
+    return (f"\n\nYOU HAVE A DEMO READY to show on screen: {what}.{notes}\nWhen someone asks you to show / demo it "
+            "or to share your screen, hand off saying \"share my screen\"; \"stop sharing\" ends it." + DEMO_RULES)
 
 
 MEMORY_FILE = Path(os.environ.get("NOVA_MEMORY", str(Path.home() / ".config" / "nova" / "memory.md")))

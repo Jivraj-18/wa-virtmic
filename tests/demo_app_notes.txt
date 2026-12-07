@@ -1,0 +1,1 @@
+Ledgerly: a small invoicing web app Nova built (test demo). Dashboard (revenue this month, overdue invoices, customers), Invoices (list with search, Edit per row), New invoice form (customer, amount, currency), Settings (payment reminders, time zone). Sample data only.

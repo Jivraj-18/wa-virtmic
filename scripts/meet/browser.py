@@ -155,7 +155,11 @@ def launch_chrome(url="about:blank", port=PORT, profile=PROFILE, headless=False,
     chrome = shutil.which("chromium-browser") if NATIVE else None
     cmd = [chrome or shutil.which("google-chrome") or "google-chrome", f"--user-data-dir={profile}",
            f"--remote-debugging-port={port}", "--no-first-run", "--no-default-browser-check",
-           "--disable-dev-shm-usage", "--window-size=1280,860", "--autoplay-policy=no-user-gesture-required"]
+           "--disable-dev-shm-usage", "--window-size=1280,860", "--autoplay-policy=no-user-gesture-required",
+           # screen-share demos: share the tab titled SHARE_MARK with no picker; and the Meet window keeps running
+           # at full speed while the demo window is in front of it
+           f"--auto-select-tab-capture-source-by-title={SHARE_MARK}", "--disable-backgrounding-occluded-windows",
+           "--disable-renderer-backgrounding", "--disable-background-timer-throttling"]
     if headless:
         cmd += ["--headless=new", "--use-fake-ui-for-media-stream"]
     # e.g. CHROME_EXTRA_ARGS="--no-sandbox" under proot-distro on Termux (see launch_chrome.sh); no-op elsewhere.
@@ -237,7 +241,13 @@ RX = {
     "dialog_ok": re.compile(r"^(got it|dismiss|close|ok)$", re.I),
     "raise": re.compile(r"^raise hand", re.I),
     "lower": re.compile(r"^lower hand", re.I),
+    "share": re.compile(r"^(share screen|present now)", re.I),
+    "stop_share": re.compile(r"^stop (presenting|sharing)", re.I),
+    "share_tab": re.compile(r"^(a tab|a chrome tab)", re.I),    # older Meet: "Present now" menu
 }
+# Screen sharing without Chrome's picker: Chrome is launched with this flag and the demo tab is renamed to the marker
+# for the moment Meet asks for a screen (scripts/demo/director.py), so Chrome picks exactly that tab.
+SHARE_MARK = "NOVA-DEMO-SHARE"
 CHAT_BOX = 'textarea[aria-label*="Send a message" i], textarea[placeholder*="Send a message" i]'
 
 
@@ -427,6 +437,59 @@ async def mute(page) -> bool:
     return await page.get_by_role("button", name=off_now).count() > 0
 
 
+async def real_click(page, loc) -> bool:
+    """A REAL mouse click at the element's position (CDP input). Needed where Chrome wants a user gesture
+    (screen sharing); js_click's element.click() has none, and locator.click() times out on the heavy Meet page."""
+    try:
+        if not await loc.count():
+            return False
+        box = await loc.first.bounding_box()
+        if not box or box["width"] < 1:
+            return False
+        await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        return True
+    except Exception:
+        return False
+
+
+async def presenting(page) -> bool:
+    return await page.get_by_role("button", name=RX["stop_share"]).count() > 0
+
+
+async def share_tab(page, before=None, after=None, log=print) -> bool:
+    """Present a tab in Meet. `before()` renames the demo tab to SHARE_MARK (Chrome then picks it, no picker),
+    `after()` restores its title. True once Meet shows that Nova is presenting."""
+    if await presenting(page):
+        return True
+    if before:
+        await before()
+    try:
+        await dismiss_dialogs(page)
+        if not await real_click(page, page.get_by_role("button", name=RX["share"])):
+            log("meet: no share-screen button")
+            return False
+        await page.wait_for_timeout(700)
+        await real_click(page, page.get_by_role("menuitem", name=RX["share_tab"]))   # older Meet asks what to share
+        for _ in range(20):
+            if await presenting(page):
+                return True
+            await page.wait_for_timeout(500)
+        log("meet: share clicked but Meet doesn't show presenting")
+        return False
+    finally:
+        if after:
+            await after()
+
+
+async def stop_sharing(page) -> bool:
+    if not await presenting(page):
+        return True
+    if not await real_click(page, page.get_by_role("button", name=RX["stop_share"])):
+        await js_click(page, RX["stop_share"].pattern)
+    await page.wait_for_timeout(1000)
+    return not await presenting(page)
+
+
 async def js_click(page, pattern: str) -> bool:
     """Click the first visible button whose aria-label matches `pattern` (case-insensitive) from inside the page."""
     try:
@@ -480,6 +543,8 @@ STATE_FILE = STATE_DIR / "state.json"
 LEAVE_FLAG = STATE_DIR / "leave.request"
 # `nova stay`: while this file exists Nova ignores the scheduled end (--until / --seconds) and stays until told to leave
 STAY_FLAG = STATE_DIR / "stay.request"
+# `nova present <url>|stop`: JSON {"url": ..., "notes": ..., "share": true} or {"stop": true}, picked up within 1 s
+PRESENT_FLAG = STATE_DIR / "present.request"
 MEETINGS = Path(os.environ.get("NOVA_MEETINGS", str(Path.home() / "nova_meetings")))
 
 
@@ -770,6 +835,55 @@ def _cmd_join(a):
             raise SystemExit(f"nova: join failed: {e}")
         phase("in_meeting", joined_at=time.time())
         loop = asyncio.get_running_loop()
+        demo = {"d": None}   # screen-share demo (scripts/demo/director.py): the tab Nova presents + her hands
+
+        async def demo_open(url, notes=""):
+            from demo.director import Director
+            if demo["d"] is None:
+                demo["d"] = Director(a.port, url, notes=notes, log=print)
+            elif notes:
+                demo["d"].notes = notes
+            await demo["d"].open(url)
+            write_state(demo=url, presenting=False)
+            return demo["d"]
+
+        async def present(on: bool) -> bool:
+            d = demo["d"]
+            if d is None:
+                return False
+            ok = await d.share(page) if on else await d.unshare(page)
+            write_state(presenting=d.sharing)
+            print(f"nova: {'present' if on else 'stop presenting'} -> {ok}", flush=True)
+            return ok
+
+        async def presenter():
+            """`nova present` requests (flag file), checked every second."""
+            while True:
+                if PRESENT_FLAG.exists():
+                    try:
+                        req = json.loads(PRESENT_FLAG.read_text() or "{}")
+                    except Exception:
+                        req = {}
+                    PRESENT_FLAG.unlink(missing_ok=True)
+                    try:
+                        if req.get("stop"):
+                            await present(False)
+                        else:
+                            if req.get("url"):
+                                await demo_open(req["url"], req.get("notes") or "")
+                            if state.get("maya"):      # the running voice session gets her hands
+                                state["maya"].director = demo["d"]
+                            if req.get("share", True):
+                                await present(True)
+                    except Exception as e:
+                        print(f"nova: present request failed: {type(e).__name__}: {e}", flush=True)
+                await asyncio.sleep(1)
+
+        if getattr(a, "demo", None):
+            try:
+                await demo_open(a.demo, Path(a.demo_notes).read_text() if a.demo_notes else "")
+            except Exception as e:
+                print(f"nova: demo tab failed: {type(e).__name__}: {e}", flush=True)
         history = load_previous_history(a.url, MEETINGS) if not a.fresh else []
         (run_dir / "meta.json").write_text(json.dumps({"url": a.url, "started": time.time(), "event": a.event,
                                                         "title": a.title, "name": NAME}))
@@ -927,6 +1041,7 @@ def _cmd_join(a):
                 await asyncio.sleep(5)
 
         reader_task = asyncio.create_task(reader())
+        presenter_task = asyncio.create_task(presenter())
         watch_task = None
         t_end = time.time() + a.seconds
         if a.until:   # the voice loop must not end before the scheduled leave (it capped meetings at 1 h)
@@ -937,7 +1052,9 @@ def _cmd_join(a):
                 if STAY_FLAG.exists():
                     t_end = max(t_end, time.time() + 6 * 3600)
                 maya = Maya(f"{OUT_SINK}.monitor", MIC_SINK, run_dir / "transcript.txt", run_dir / "maya_events.jsonl",
-                            chat_post=post, suggest_interval=a.suggest_interval, history=history)
+                            chat_post=post, suggest_interval=a.suggest_interval, history=history,
+                            director=demo["d"])
+                maya.present = present
                 maya.meeting_url, maya.meeting_title = a.url, a.title or ""
                 maya.chat_send = lambda text: send_chat(page, text)
                 maya.unmute = lambda: unmute(page)
@@ -961,6 +1078,14 @@ def _cmd_join(a):
                 await asyncio.sleep(min(30, 2 * (fails or 1)))
         finally:
             reader_task.cancel()
+            presenter_task.cancel()
+            if demo["d"]:
+                try:
+                    await demo["d"].unshare(page)
+                    await demo["d"].close(close_tab=True)
+                except Exception:
+                    pass
+                write_state(demo=None, presenting=False)
             if watch_task:
                 watch_task.cancel()
             stop_recording(recorders)
@@ -1023,4 +1148,6 @@ def add_commands(sub):
             p.add_argument("--alone-leave", type=float, default=90, help="leave after this long alone once others were there")
             p.add_argument("--nobody-leave", type=float, default=900, help="leave if nobody else shows up for this long")
             p.add_argument("--fresh", action="store_true", help="don't load context from earlier sessions of this meeting")
+            p.add_argument("--demo", help="screen-share demo: open this URL in a tab of its own, ready to present")
+            p.add_argument("--demo-notes", help="text file: what the demo is about (for her voice and hands)")
         p.set_defaults(fn=fn)

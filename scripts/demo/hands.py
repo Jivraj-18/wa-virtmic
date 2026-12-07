@@ -103,7 +103,10 @@ class Hands:
         t = None
         if which is not None and str(which).strip():
             w = str(which).strip()
-            if w.isdigit() and int(w) < len(tabs):
+            t = next((x for x in tabs if x["id"] == w), None)   # a target id (the director's demo window)
+            if t:
+                pass
+            elif w.isdigit() and int(w) < len(tabs):
                 t = tabs[int(w)]
             else:
                 t = next((x for x in tabs if w.lower() in (x.get("title", "") + " " + x.get("url", "")).lower()), None)
@@ -191,6 +194,8 @@ class Hands:
         out = [n[0]]
         if any(l.startswith("POPUP") for l in added):
             out.append("a popup opened")
+        elif any(l.startswith("POPUP") for l in gone):
+            out.append("a popup closed")
         out += ["+ " + l.strip() for l in added[:15]]
         if len(added) > 15:
             out.append(f"+ … {len(added) - 15} more lines")
@@ -233,7 +238,8 @@ class Hands:
     async def highlight(self, target, ms=1800):
         i, _ = await self.point(target)
         await self.js(f"__nova.highlight({i}, {int(ms)})")
-        return f"highlighted [{i}]"
+        info = await self.js(f"__nova.info({i})") or {}
+        return f"highlighted [{i}] \"{info.get('text', '')}\"" + (f" (row \"{info['row']}\")" if info.get("row") else "")
 
     async def follow(self, spoken):
         """Speech following: point at the visible thing the words name (no click, no model). None if nothing."""
@@ -250,6 +256,9 @@ class Hands:
         info = await self.js(f"__nova.info({i})") or {}
         if "disabled" in (info.get("st") or []):
             return f"[{i}] \"{info.get('text')}\" is disabled"
+        cov = await self.js(f"__nova.covered({i}, {a['x']}, {a['y']})")
+        if cov:   # a person would see it's blocked: say what's in the way instead of clicking it
+            raise CDPError(f"[{i}] \"{info.get('text', '')}\" is covered by {cov}; close or finish that first")
         await asyncio.sleep(0.08)
         await self.js(f"__nova.ripple({a['x']}, {a['y']})")
         for ty in ("mousePressed", "mouseReleased"):
@@ -328,7 +337,8 @@ class Hands:
         if r is not True:
             return str(r)
         await self.settle()
-        return f"selected {option!r} in [{i}]\n" + await self.changes(before)
+        info = await self.js(f"__nova.info({i})") or {}
+        return f"selected {option!r} in [{i}] \"{info.get('text', '')}\"\n" + await self.changes(before)
 
     async def goto(self, url):
         if not re.match(r"^[a-z]+:", url):

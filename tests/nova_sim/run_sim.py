@@ -55,6 +55,8 @@ def serve(script: dict, audio_dir: Path, log_path: Path):
         def do_GET(self):
             if self.path.startswith("/audio/"):
                 return self._send((audio_dir / Path(self.path).name).read_bytes(), "audio/wav")
+            if self.path == "/demo_app.html":     # the app Nova demos in run_demo_sim.py
+                return self._send((HERE.parent / "demo_app.html").read_bytes(), "text/html")
             if self.path == "/script.json":
                 return self._send(json.dumps(script).encode(), "application/json")
             return self._send(page, "text/html")

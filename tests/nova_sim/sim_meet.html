@@ -16,6 +16,8 @@
   <button aria-label="People" id="people"><span id="pc">5</span></button>
   <button aria-label="Chat with everyone" onclick="document.getElementById('chat').hidden=false">chat</button>
   <button aria-label="Raise hand (ctrl + alt + h)" id="hand" onclick="toggleHand()">hand</button>
+  <button aria-label="Share screen" id="sharebtn" onclick="share()">present</button>
+  <span id="pres" hidden>You are presenting <button aria-label="Stop presenting" onclick="stopShare()">stop</button></span>
   <div id="tiles"><div data-participant-id="p1"><span data-self-name="Asha">Asha</span></div>
     <div data-participant-id="p2"><span data-self-name="Ravi">Ravi</span></div>
     <div data-participant-id="p3"><span data-self-name="Kiran">Kiran</span></div>
@@ -46,6 +48,16 @@ async function admit() {
 }
 function toggleHand() { const up = /^raise/i.test(hand.getAttribute('aria-label'));
   hand.setAttribute('aria-label', up ? 'Lower hand (ctrl + alt + h)' : 'Raise hand (ctrl + alt + h)'); post(up ? 'hand_raised' : 'hand_lowered'); }
+// screen sharing like Meet (screen-share demos): getDisplayMedia on a real click
+let shared = null;
+function share() {
+  navigator.mediaDevices.getDisplayMedia({video: true, audio: false}).then(st => {
+    shared = st; const t = st.getVideoTracks()[0]; t.onended = stopShare;
+    post('share_started', {surface: t.getSettings().displaySurface}); pres.hidden = false; sharebtn.hidden = true;
+  }, e => post('share_error', {err: e.name}));
+}
+function stopShare() { if (shared) shared.getTracks().forEach(t => t.stop()); shared = null; post('share_stopped');
+  pres.hidden = true; sharebtn.hidden = false; }
 function leave() { inCall = false; call.hidden = true; end.hidden = false; post('nova_left'); }
 function caption(sp, text) { cap.innerHTML = ''; const b = document.createElement('div');
   b.innerHTML = '<div></div><div></div>'; b.children[0].textContent = sp; b.children[1].textContent = text; cap.appendChild(b); }
@@ -75,6 +87,10 @@ async function run() {
     const L = script.lines[i];
     if (L.mute) { micbtn.setAttribute('aria-label', 'Turn on microphone (ctrl + d)'); post('host_muted', {i}); }
     if (L.chat) { chatMsg(L.speaker, L.chat); post('chat_in', {i, speaker: L.speaker}); }
+    if (L.barge) {          // interrupt her: start talking 1.5 s after her voice starts (or after 25 s)
+      const t0 = now(); while (!micOn && now() - t0 < 25) await sleep(0.2);
+      await sleep(1.5); post('barge', {i, while_speaking: micOn});
+    }
     if (L.audio) {
       const a = new Audio(L.audio);
       post('line_start', {i, addressed: !!L.addressed});

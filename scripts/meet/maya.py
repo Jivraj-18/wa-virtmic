@@ -237,8 +237,10 @@ BARGE_MS = 400         # ...for this long while Maya is speaking -> stop her (12
 class Maya:
     def __init__(self, in_device, out_device, transcript=None, events=None, chat_post=None,
                  suggest_interval=180.0, suggest_first=60.0, suggest_check=20.0, silence_ms=500, log=print,
-                 history=None):
+                 history=None, director=None):
         self.log = log
+        self.director = director   # scripts/demo/director.Director when a demo tab is ready (screen-share demos)
+        self.present = None        # async fn(on: bool) -> bool: start / stop presenting the demo tab in Meet
         self.history = list(history or [])   # "who said what" lines; survives reconnects (passed to the next Maya)
         self.leave_requested = False
         self.meeting_url, self.meeting_title = "", ""
@@ -289,13 +291,14 @@ class Maya:
             "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": realtime_agent.VOICE}}
         self.engine = os.environ.get("NOVA_ENGINE", "live")   # live = GPT-Live (sim 2026-11-25: live 16/17, realtime 13/17)
         if self.engine == "live":   # GPT-Live, full duplex, decides itself when to talk (scripts/meet/live_meet.py)
-            from meet.live_meet import MeetLiveAgent, LIVE_INSTRUCTIONS, OWNER, long_memory
+            from meet.live_meet import MeetLiveAgent, LIVE_INSTRUCTIONS, OWNER, long_memory, demo_rules
             hist = ("\n\nEARLIER IN THIS MEETING (before you (re)connected):\n" + "\n".join(self.history[-60:])[-5000:]
                     if self.history else "")
             self.agent = MeetLiveAgent(Path(transcript) if transcript else None, log=log,
                                        instructions=LIVE_INSTRUCTIONS.format(name=NAME, owner=OWNER) + past_work() +
                                        "\n\nYOUR LONG-TERM MEMORY (from earlier meetings; people, preferences, open "
-                                       "items - for details hand off):\n" + long_memory()[-6000:] + hist,
+                                       "items - for details hand off):\n" + long_memory()[-6000:] + hist +
+                                       (demo_rules(director) if director else ""),
                                        in_device=in_device, out_device=out_device, on_line=self.on_live_line, maya=self)
             self.agent.voice.on_turn = self._live_turn
             self.agent.voice.on_own_done = lambda: setattr(self, "play_until", 0.0)
@@ -535,11 +538,16 @@ class Maya:
         plain button clicks, no back office. Returns what to tell her, or None if the request isn't one of these."""
         r = request.lower().strip()
         if True:
-            acts = [("leave", r"\bleave (the |this )?(call|meeting)\b|\b(drop|hang) (off|up)\b"),("lower", r"\b(lower|put down|take down)\b.*\bhand\b|\bhand\b.*\bdown\b"),
+            acts = [("unpresent", r"\bstop (sharing|presenting|the (screen ?share|presentation|demo))\b"),
+                    ("present", r"\b(share|present)\b.{0,20}\b(screen|tab|demo)\b|\bstart (the |your )?(demo|presentation)\b"
+                                r"|\bshow (us|me|them|everyone) (the |your |a )?(demo|app|screen|site|website|dashboard|prototype)\b"),
+                    ("leave", r"\bleave (the |this )?(call|meeting)\b|\b(drop|hang) (off|up)\b"),("lower", r"\b(lower|put down|take down)\b.*\bhand\b|\bhand\b.*\bdown\b"),
                     ("raise", r"\b(raise|put up)\b.*\bhand\b|\bhand\b.*\bup\b"),
                     ("unmute", r"\bunmute\b|\b(mic|microphone)\b.*\bon\b|turn on .*\b(mic|microphone)\b"),
                     ("mute", r"\bmute\b|\b(mic|microphone)\b.*\boff\b|turn off .*\b(mic|microphone)\b")]
             act = next((a for a, rx in acts if re.search(rx, r)), None)
+            if act in ("present", "unpresent") and not self.director:
+                act = None             # no demo ready: "show us the dashboard" is a question for the back office
             if not act or len(r.split()) > 14:  # a real task that merely mentions a hand/mic goes to the back office
                 return None
         if act == "leave":     # she says goodbye (her reply to this hand-off), then the session ends
@@ -551,6 +559,23 @@ class Maya:
                 self.agent.stop.set()
             asyncio.get_running_loop().create_task(later())
             return "You're leaving the meeting now: say a short goodbye."
+        if act in ("present", "unpresent"):
+            if not self.present:
+                return "You have no demo ready to share; say so briefly (your owner can start one)."
+            try:
+                ok = bool(await self.present(act == "present"))
+            except Exception as e:
+                self.log(f"maya: {act} failed: {e}")
+                ok = False
+            self.event("control", act=act, ok=ok, request=request[:200])
+            if act == "unpresent":
+                return "You stopped presenting your screen." if ok else "Stopping the screen share didn't work; say so."
+            if not ok:
+                return "Sharing your screen didn't work; say so briefly."
+            from demo.director import voice_view
+            scr = voice_view(await self.director.hands.state()) if self.director else ""
+            return ("You're presenting your demo tab now: everyone sees it. Ask what they'd like to see first, or "
+                    "start with a one-line overview. ON SCREEN NOW:\n" + scr)
         fn = {"raise": lambda: self.hand(True) if self.hand else None,
               "lower": lambda: self.hand(False) if self.hand else None,
               "mute": lambda: self.mute() if self.mute else None,

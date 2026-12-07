@@ -21,6 +21,7 @@ aria-labels (`status`, `probe --text`); take a screenshot only if a text probe c
 | Chrome up/down | `python scripts/nova/nova.py chrome up\|down` (graceful SIGTERM, never -9) |
 | Queue something Nova says in a future meeting | `python scripts/nova/nova.py announce add "<text>" --title "<title words>" --wait-for "<person>"` (also `list`, `rm --id`, `render`) |
 | What will Nova join? | `cat ~/.cache/nova/plan.txt` (rewritten every Calendar refresh; also in `status`) |
+| Screen-share demo | `nova.py join <link> --demo <app url> [--demo-notes f.txt]` (tab ready; she presents when asked "share your screen"); in a meeting: `nova.py present <url>` / `present stop` |
 
 Before joining any REAL meeting, tell the user. Name: `MAYA_NAME` (default Nova; spellings incl. Hindi नोवा in
 `scripts/meet/addressing.py` VARIANTS). Old docs/code say "Maya" (experiment E4) - same agent.
@@ -60,6 +61,19 @@ Before joining any REAL meeting, tell the user. Name: `MAYA_NAME` (default Nova;
   time, each event once (3 tries; `~/.cache/nova/autojoined.json`). Which events: `~/.config/nova/autojoin.json`
   `mode` = `tagged` (default: title/description contains `keyword` "nova" or invites one of `accounts`) or `all`.
   While gws is on the user's PERSONAL calendar keep `tagged`, or every meeting of theirs gets joined.
+
+## Screen-share demos (`scripts/demo/`, 2026-12)
+She presents ONE tab (its own window in her Chrome) and drives it like a person; she sees it as TEXT, never
+screenshots/video. `hands.py` = screen map from the DOM (stable `[n]`, regions, `@top-right`, rows, above/below) +
+real CDP mouse/keys + a visible cursor/highlight; `director.py` = her words stream to the hands (cursor goes to what
+she names, no model) and each hand-off while presenting goes to a fast model (`NOVA_DEMO_MODEL`, default gateway
+CHAT_MODEL, reasoning none) that answers with hands commands; planning starts when a client's sentence ends.
+Not about the screen -> the normal back office. Sharing: Chrome flag `--auto-select-tab-capture-source-by-title=
+NOVA-DEMO-SHARE` (in launch_chrome; restart her Chrome after pulling this) + the demo tab renamed to it while Meet's
+"Share screen" is clicked with a REAL mouse click (js_click has no user gesture -> getDisplayMedia refuses).
+Tests: `tests/test_demo_hands.py`, `tests/test_demo_director.py` (real model), `tests/test_demo_present.py`
+(windowed Chrome on :96 + meet_mock), full voice: `tests/nova_sim/run_demo_sim.py`. Try the hands by hand:
+`python -m scripts.demo.hands --url <site> state` / `click "..."`.
 
 ## Announcements (owner's queue, `~/.config/nova/announce.json`)
 Each item is said ONCE in the next meeting whose title contains `title`: after `after_s`, when `wait_for` (a name,

@@ -118,7 +118,34 @@ def cmd_join(a):
     extra = ["--suggest-interval", str(a.tips)] if a.tips else []
     if a.alone_leave:
         extra += ["--alone-leave", str(a.alone_leave)]
+    if a.demo:
+        extra += ["--demo", a.demo]
+    if a.demo_notes:
+        extra += ["--demo-notes", str(Path(a.demo_notes).resolve())]
     return start_join(a.url, until=a.until and time.time() + a.until * 60, wait=a.wait, title=a.title, extra=extra)
+
+
+def cmd_present(a):
+    """Screen-share demo in the current meeting: open <url> in Nova's demo tab and present it, or stop."""
+    cur = busy()
+    if not cur or cur.get("phase") != "in_meeting":
+        print("Nova is not in a meeting (join first; `join --demo <url>` prepares the tab from the start).")
+        return 1
+    if a.target == "stop":
+        req = {"stop": True}
+    else:
+        req = {"url": a.target if a.target != "now" else None, "share": not a.no_share,
+               "notes": Path(a.notes).read_text() if a.notes else ""}
+    B.PRESENT_FLAG.parent.mkdir(parents=True, exist_ok=True)
+    B.PRESENT_FLAG.write_text(json.dumps(req))
+    for _ in range(30):
+        time.sleep(1)
+        if not B.PRESENT_FLAG.exists():
+            break
+    time.sleep(3 if a.target != "stop" else 1)
+    st = B.read_state()
+    print(f"demo tab: {st.get('demo')}  presenting: {st.get('presenting')}")
+    return 0
 
 
 def cmd_stay(a):
@@ -383,6 +410,12 @@ def main():
     j.add_argument("--title", help="meeting title for the notes")
     j.add_argument("--alone-leave", type=float, help="leave after N s alone once others were there (default 90)")
     j.set_defaults(fn=cmd_join)
+    j.add_argument("--demo", help="screen-share demo: open this URL in a tab of her own, ready to present when asked")
+    j.add_argument("--demo-notes", help="text file: what the demo is about")
+    pr = sub.add_parser("present", help="present a demo tab in the current meeting: present <url> | now | stop")
+    pr.add_argument("target"); pr.add_argument("--notes", help="text file: what the demo is about")
+    pr.add_argument("--no-share", action="store_true", help="only open the tab; she presents when asked")
+    pr.set_defaults(fn=cmd_present)
     sub.add_parser("leave").set_defaults(fn=cmd_leave)
     sy = sub.add_parser("stay", help="ignore the scheduled end; stay until `leave`")
     sy.add_argument("--off", action="store_true"); sy.set_defaults(fn=cmd_stay)
