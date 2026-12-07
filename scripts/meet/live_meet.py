@@ -222,11 +222,17 @@ class MeetLiveAgent(LiveAgent):
         super()._on_event(ev)
         # presenting: her words, as she says them, move the cursor to what they name (no model)
         d = getattr(self.maya, "director", None) if self.maya else None
-        if d is not None and d.sharing and ev.get("type") == "session.output_transcript.delta":
+        ty = ev.get("type")
+        if ty == "session.input_transcript.delta" and self._buf.get("CALLER", "").strip() == ev.get("delta", "").strip():
+            self._caller_started = time.time()         # a new utterance of the people began
+        if d is not None and d.sharing:
             try:
-                d.on_words(self._buf.get("AI", ""))
+                if ty == "session.output_transcript.delta":
+                    d.on_words(self._buf.get("AI", ""))
+                elif ty == "session.input_transcript.delta":   # someone talks while her hands work -> they stop
+                    d.on_client_words(self._buf.get("CALLER", ""), getattr(self, "_caller_started", 0.0))
             except Exception as e:
-                self.log(f"live: demo follow failed: {e}")
+                self.log(f"live: demo hooks failed: {e}")
 
     WHO = {"CALLER": "HEARD", "AI": NAME.upper(), "TOOL": "BACKOFFICE"}
 
@@ -246,12 +252,6 @@ class MeetLiveAgent(LiveAgent):
                 self.on_line(who, text.strip())
             except Exception as e:
                 self.log(f"on_line hook failed: {type(e).__name__}: {e}")
-        d = getattr(self.maya, "director", None) if self.maya else None
-        if who == "CALLER" and d is not None and d.sharing:    # start planning before she even hands off
-            try:
-                d.on_heard(self._demo_convo())
-            except Exception as e:
-                self.log(f"live: demo pre-plan failed: {e}")
 
     def _demo_convo(self):
         """The conversation for her demo hands: HEARD (people) / NOVA lines, newest last, unfinished lines too."""
@@ -315,9 +315,13 @@ class MeetLiveAgent(LiveAgent):
             send("thinking", "Your hands are on it (about a second). If you haven't yet, say ONE short line like "
                              "\"let me show you\", then wait.")
             t0 = time.time()
+            # GPT-Live often hands off BEFORE the person finished their sentence (2026-12-07 sim: the hands saw only
+            # "Quick question:" and called it not-a-screen request): wait until their words stop (max 2.5 s)
+            while time.time() - self._last.get("CALLER", 0) < 0.7 and time.time() - t0 < 2.5:
+                await asyncio.sleep(0.1)
             convo = self._demo_convo()
             try:
-                text = await d.handle(convo)
+                text = await d.handle(convo, progress=lambda note: send("thinking", note))
             except Exception as e:
                 self.log(f"live: demo hands failed: {type(e).__name__}: {e}")
                 text = "[your screen] Your hands hit a problem; say so briefly and describe what's on screen."

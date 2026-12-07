@@ -257,6 +257,13 @@ class Hands:
         if "disabled" in (info.get("st") or []):
             return f"[{i}] \"{info.get('text')}\" is disabled"
         cov = await self.js(f"__nova.covered({i}, {a['x']}, {a['y']})")
+        if cov and "popup" in cov:   # like a person: close the popup in the way (Escape), then click
+            await self.key("escape")
+            await self.settle(200, 1500)
+            a = await self.js(f"__nova.aim({i})") or a
+            cov = await self.js(f"__nova.covered({i}, {a['x']}, {a['y']})")
+            if not cov:
+                await self.js(f"__nova.moveTo({a['x']}, {a['y']})")
         if cov:   # a person would see it's blocked: say what's in the way instead of clicking it
             raise CDPError(f"[{i}] \"{info.get('text', '')}\" is covered by {cov}; close or finish that first")
         await asyncio.sleep(0.08)

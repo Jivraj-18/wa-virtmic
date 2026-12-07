@@ -31,6 +31,8 @@ LINES = [
      lambda st: "globex" in st["said"].lower(), "she names Globex"),
     ("Asha", "nova", "Can you create a new one for Samsung, fifteen hundred, in Korean won?", 34, {},
      lambda st: '="Samsung' in st["map"] and "1500" in st["map"] and "KRW" in st["map"], "form filled"),
+    ("Asha", "nova", "Okay. Can you walk us through everything on this form?", 0.5, {},
+     lambda st: True, "starts explaining"),
     ("Ravi", "onyx", "Sorry, quick question. Where would I turn on payment reminders?", 26, {"barge": True},
      lambda st: "#settings" in st["url"], "interrupted -> Settings"),
     ("Asha", "nova", "Great, thanks Nova. You can stop sharing now.", 14, {},
@@ -122,13 +124,17 @@ def main():
         st = dict(snaps.get(i, {"url": "", "map": "", "sharing": None}))
         st["said"] = "\n".join(said_lines)
         sp, _, text, _, _, check, what = LINES[i]
-        good = bool(spoke) and check(st)
+        good = (bool(spoke) or what == "starts explaining" and bool(barge)) and check(st)
         ok_n += good
         lat = f"first word {spoke[0] - ends.get(i, spoke[0]):+.1f}s" if spoke else "SILENT"
         out.append(f"{'PASS' if good else 'FAIL'}  {what:24} {lat:18} {sp}: {text[:60]}")
     barge = [e for e in evs if e["ev"] == "barge"]
+    yielded = ""
+    if barge:   # how fast she stopped talking once interrupted
+        ve = [e["t"] for e in evs if e["ev"] == "nova_voice_end" and e["t"] >= barge[0]["t"]]
+        yielded = f"; she stopped talking {ve[0] - barge[0]['t']:.1f}s after" if ve else "; she kept talking"
     print(f"\n=== demo sim: {ok_n}/{len(order)} steps right; interruption landed while she spoke: "
-          f"{bool(barge and barge[0].get('while_speaking'))}")
+          f"{bool(barge and barge[0].get('while_speaking'))}{yielded}")
     print("\n".join(out))
     print("--- her hands ---")
     for h in hands:

@@ -14,12 +14,13 @@ from scripts.demo.director import Director  # noqa: E402
 
 CASES = [  # (conversation so far, check on the result / page)
     (["HEARD: Nova, can you show us the invoices?", "NOVA: Sure, let me open them."],
-     lambda d, out, url: "#invoices" in url),
+     lambda d, out, url: "#invoices" in url and d.stats[-1]["how"] == "fast"),
     (["HEARD: which one is overdue?"],
-     lambda d, out, url: "Globex" in out and "#invoices" in url and "pre-planned" in d.stats[-1]["how"]),
+     lambda d, out, url: "Globex" in out and "#invoices" in url),
     (["HEARD: can you scroll down a bit?"], lambda d, out, url: d.stats[-1]["how"] == "fast"),
     (["HEARD: can you create one for Samsung, 1500, in Korean won?", "NOVA: Let's try it with Samsung."],
-     lambda d, out, url: '="Samsung"' in d.hands.last_map and "1500" in d.hands.last_map and "KRW" in d.hands.last_map),
+     lambda d, out, url: '="Samsung"' in d.hands.last_map and "1500" in d.hands.last_map and "KRW" in d.hands.last_map
+     and d.stats[-1]["model_ms"] < 6000),
     (["HEARD: Nova, what time is it in Seoul right now?"], lambda d, out, url: out is None),
     (["HEARD: and where would I turn on payment reminders?", "NOVA: That's in Settings, let me show you."],
      lambda d, out, url: "#settings" in url),
@@ -27,16 +28,13 @@ CASES = [  # (conversation so far, check on the result / page)
 
 
 async def run():
-    d = await Director(PORT, APP, log=lambda *a: None).open()
+    d = await Director(PORT, APP, log=lambda *a: None, notes=(ROOT / "tests" / "demo_app_notes.txt").read_text()).open()
     fails = 0
-    d.sharing = True          # as if presenting: the client's finished sentence starts planning at once
+    d.sharing = True
+    notes = []
     for n, (convo, ok) in enumerate(CASES):
         t0 = time.time()
-        if n == 1:            # pre-planned: the hand-off comes ~1 s after the client stopped talking
-            d.on_heard(convo)
-            await asyncio.sleep(1.0)
-            t0 = time.time()
-        out = await d.handle(convo)
+        out = await d.handle(convo, progress=notes.append)
         url = await d.hands.js("location.href")
         st = d.stats[-1]
         good = ok(d, out, url)
@@ -51,6 +49,26 @@ async def run():
     good = bool(info) and "Time zone" in info["text"]
     fails += not good
     print(f"\n{'PASS' if good else 'FAIL'} follow 'the time zone' -> {info}")
+    # interruption: someone starts talking while the hands fill a form -> they stop after the current step
+    await d.hands.do("click Invoices")
+    task = asyncio.create_task(d.handle(["HEARD: create an invoice for Hyundai, 900 euros please"]))
+    await asyncio.sleep(4.0)
+    d.on_client_words("wait wait, sorry, one question first", time.time())
+    out = await task
+    st = d.stats[-1]
+    good = st.get("stopped") and "STOPPED" in out
+    fails += not good
+    print(f"\n{'PASS' if good else 'FAIL'} interrupted mid-action -> stopped after {st['do']}")
+    print("progress notes for her voice:", notes[:3])
+    # guard: the hands never save / delete unless a person asked for exactly that
+    await d.hands.do("click 'New invoice'")
+    await d.hands.do("type Customer Kia")
+    why = await d._guard("click 'Save invoice'", ["HEARD: create one for Kia", "NOVA: I'll save it now"])
+    ok_asked = await d._guard("click 'Save invoice'", ["HEARD: create one for Kia and save it"])
+    empty = await d._guard('type Amount ""', ["HEARD: x"])
+    good = bool(why) and ok_asked is None and bool(empty)
+    fails += not good
+    print(f"\n{'PASS' if good else 'FAIL'} guard: unasked save -> {why!r}; asked -> {ok_asked!r}; empty -> {empty!r}")
     await d.close()
     print("\nFAILED" if fails else "\nOK", fails)
     return fails
