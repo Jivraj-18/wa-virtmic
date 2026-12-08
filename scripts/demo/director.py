@@ -333,6 +333,8 @@ class Director:
             plan = await self._plan(convo, screen)
             model_ms = plan["ms"]
             pres = plan.get("present")
+            if pres == "start" and self.sharing:     # already presenting (e.g. the call-on share won the race)
+                pres = None
             if pres == "stop" and self.sharing:
                 ok = await self.present_fn(False) if self.present_fn else False
                 self.stats.append({"how": "stop_presenting", "model_ms": model_ms, "ok": ok})

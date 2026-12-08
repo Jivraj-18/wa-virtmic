@@ -460,7 +460,16 @@ async def real_click(page, loc) -> bool:
 
 
 async def presenting(page) -> bool:
-    return await page.get_by_role("button", name=RX["stop_share"]).count() > 0
+    """Visible "Stop presenting" control. Hidden copies don't count: when someone else takes over the screen, Meet
+    keeps an invisible one, and stopping then 'failed' (2026-12-08)."""
+    try:
+        return await page.evaluate("""(p) => { const rx = new RegExp(p, 'i');
+            return [...document.querySelectorAll('button,[role=button]')].some(b =>
+                b.getBoundingClientRect().width > 0 &&
+                (rx.test(b.getAttribute('aria-label') || '') || rx.test((b.innerText || '').trim()))); }""",
+                                   RX["stop_share"].pattern)
+    except Exception:
+        return await page.get_by_role("button", name=RX["stop_share"]).count() > 0
 
 
 async def share_tab(page, before=None, after=None, log=print) -> bool:
@@ -491,10 +500,14 @@ async def share_tab(page, before=None, after=None, log=print) -> bool:
 async def stop_sharing(page) -> bool:
     if not await presenting(page):
         return True
-    if not await real_click(page, page.get_by_role("button", name=RX["stop_share"])):
-        await js_click(page, RX["stop_share"].pattern)
-    await page.wait_for_timeout(1000)
-    return not await presenting(page)
+    if not await real_click(page, page.get_by_role("button", name=RX["stop_share"]).filter(visible=True)):
+        if not await js_click(page, RX["stop_share"].pattern):
+            await real_click(page, page.get_by_text(RX["stop_share"]).filter(visible=True))
+    for _ in range(3):
+        await page.wait_for_timeout(700)
+        if not await presenting(page):
+            return True
+    return False
 
 
 async def js_click(page, pattern: str) -> bool:
@@ -854,14 +867,23 @@ def _cmd_join(a):
             write_state(demo=url, presenting=False)
             return demo["d"]
 
+        share_lock = asyncio.Lock()
+
         async def present(on: bool) -> bool:
-            d = demo["d"]
-            if d is None:
-                return False
-            ok = await d.share(page) if on else await d.unshare(page)
-            write_state(presenting=d.sharing)
-            print(f"nova: {'present' if on else 'stop presenting'} -> {ok}", flush=True)
-            return ok
+            # one at a time: on 2026-12-08 the call-on report and a second hand-off both started a share; the
+            # second found no share button (the first was mid-way), so she said it failed while it had worked
+            async with share_lock:
+                d = demo["d"]
+                if d is None:
+                    return False
+                if on and (d.sharing or await presenting(page)):
+                    d.sharing = True
+                    ok = True
+                else:
+                    ok = await d.share(page) if on else await d.unshare(page)
+                write_state(presenting=d.sharing)
+                print(f"nova: {'present' if on else 'stop presenting'} -> {ok}", flush=True)
+                return ok
 
         async def present_url(url, repo=""):
             """Called on for finished work: open its link in the demo tab and share it. A Pages site that is still
@@ -1010,10 +1032,9 @@ def _cmd_join(a):
                             else:
                                 print(f"nova: {OWNER} has left (People: {', '.join(ppl)[:200]}) - leaving too")
                                 return stop("owner_left")
-                        elif now - own["last"] > 120 and others is not None and own["count"] is not None \
-                                and others < own["count"]:
-                            print(f"nova: {OWNER} gone 2 min and fewer people now - leaving too")
-                            return stop("owner_left")
+                        # People list unreadable: stay. Guessing from tile counts made her leave while Jivraj
+                        # was still there (2026-12-08: tiles drop when someone presents); an empty call still
+                        # ends her stay through alone_leave.
                 m = state["maya"]
                 fl = state.get("floor")
                 if fl and m and m.floor is None and not fl.get("spoken"):

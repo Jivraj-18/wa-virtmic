@@ -71,8 +71,11 @@ REPORT_LINES = [
     ("Anand", "onyx", "Okay team, let's continue. Kiran, how are the slides going?", 10, {},
      lambda st: True, "(hand goes up)"),
     ("Kiran", "echo", "Almost done, two more screenshots.", 8, {}, lambda st: True, "(waiting)"),
-    ("Anand", "onyx", "Nova, I see your hand. Go ahead.", 30, {},
-     lambda st: st["sharing"] and "demo_app" in st["url"], "called on -> presents work"),
+    ("Anand", "onyx", "Nova, your hand is raised.", 1.5, {}, lambda st: True, "called on"),
+    # a second nudge right after (real meeting 2026-12-08): two hand-offs race to share; she must not say it failed
+    ("Kiran", "echo", "You can go on, please.", 30, {},
+     lambda st: st["sharing"] and "demo_app" in st["url"] and "couldn't" not in st["said"].lower(),
+     "presents work (no false 'failed')"),
     ("Anand", "onyx", "Nice. Which invoice is overdue there?", 20, {},
      lambda st: "globex" in st["said"].lower(), "question on screen"),
     ("Anand", "onyx", "Great work Nova. You can stop sharing.", 14, {},
@@ -147,7 +150,9 @@ def main():
         st = dict(snaps.get(i, {"url": "", "map": "", "sharing": None}))
         st["said"] = "\n".join(said_lines)
         sp, _, text, _, _, check, what = LINES[i]
-        if what.startswith("("):          # a line not meant for her: she must stay quiet
+        if what == "called on":           # the next line follows within 2 s: judged there
+            good = True
+        elif what.startswith("("):          # a line not meant for her: she must stay quiet
             good = not spoke
         else:
             good = (bool(spoke) or what == "starts explaining" and bool(barge)) and check(st)
