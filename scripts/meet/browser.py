@@ -309,7 +309,14 @@ async def join_meet(page, url, name=NAME, lobby_timeout=600, log=print, on_phase
     end = time.time() + lobby_timeout
     in_lobby = False
     while time.time() < end:
-        if await page.get_by_role("button", name=RX["leave"]).count():
+        # "This video call is being recorded and transcribed. [Leave] [Join now]" blocks the join until accepted
+        # (2026-12-08, innovation team meeting): she was asked to join this meeting, so she accepts it
+        rec = page.locator("[role=dialog],[role=alertdialog]").filter(has_text=re.compile(r"being recorded|transcribed|taking notes", re.I))
+        if await rec.count():
+            if await real_click(page, rec.get_by_role("button", name=re.compile(r"^join now$", re.I))):
+                log("maya: accepted the recording notice")
+                await page.wait_for_timeout(1500)
+        if await page.get_by_role("button", name=RX["leave"]).count() and not await rec.count():
             await dismiss_dialogs(page)
             return "joined"
         st = await meet_state(page)
