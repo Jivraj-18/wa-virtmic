@@ -44,8 +44,12 @@ def ensure_display(display=DISPLAY):
     sock, lock = Path(f"{XTMP}/.X11-unix/X{n}"), Path(f"{XTMP}/.X{n}-lock")
     if sock.exists():
         try:  # a phone reboot leaves the socket/lock behind with no Xvfb: check the lock's pid is alive
-            os.kill(int(lock.read_text().strip()), 0)
-            return
+            pid = int(lock.read_text().strip())
+            os.kill(pid, 0)
+            # the pid can be reused by another process after Xvfb died (2026-12-08): it must BE Xvfb
+            if b"Xvfb" in Path(f"/proc/{pid}/cmdline").read_bytes():
+                return
+            raise ProcessLookupError(pid)
         except Exception:
             sock.unlink(missing_ok=True)
             lock.unlink(missing_ok=True)
