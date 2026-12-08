@@ -344,8 +344,15 @@ class MeetLiveAgent(LiveAgent):
                 self.say("TOOL", f"hands in {time.time() - t0:.1f}s: {st.get('do')}")
                 self.maya.event("demo_hands", s=round(time.time() - t0, 2), **{k: v for k, v in st.items() if k != "do"},
                                 do=st.get("do"))
-                send("commentary", text)
-                return
+                also = getattr(d, "also", "")
+                if not also:
+                    send("commentary", text)
+                    return
+                # the turn also had work / a question (8 Dec: "stop sharing ... redo it simpler ... any questions?"
+                # lost everything but the stop): the screen result goes in as context, the rest to the desk
+                self.maya.event("demo_also", text=also[:300])
+                send("thinking", text[:1500] + "\nNOT DONE YET - your back office is handling the rest of what they "
+                                 "said: " + also)
         who = ""
         if self.maya:
             sp, _ = self.maya.caption_now()

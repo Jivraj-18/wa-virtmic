@@ -24,6 +24,14 @@ CASES = [  # (conversation so far, check on the result / page)
     (["HEARD: Nova, what time is it in Seoul right now?"], lambda d, out, url: out is None),
     (["HEARD: and where would I turn on payment reminders?", "NOVA: That's in Settings, let me show you."],
      lambda d, out, url: "#settings" in url),
+    # 8 Dec innovation meeting: the stop came with feedback + "any questions?" -> the rest must reach the desk
+    (["HEARD: No, you can stop sharing your screen. Oh, it's past time, I do have to run. A couple of quick "
+      "feedbacks, Nova: the flow should be simpler and more self-explanatory, assume the person receiving the call "
+      "has no context. And the power of the demo will come through when you're calling through a real telephone "
+      "system. Any questions?"],
+     lambda d, out, url: d.stats[-1].get("how") == "stop_presenting" and "phone" in d.also.lower()),
+    (["HEARD: Thanks Nova, you can stop sharing now."],
+     lambda d, out, url: d.stats[-1].get("how") == "stop_presenting" and not d.also),
 ]
 
 
