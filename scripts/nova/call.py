@@ -10,7 +10,7 @@ Only people on the allow-list may be messaged or called: ~/.config/nova/calls.js
 {"allowed_callees": ["Sujal Pradhan", ...]} (the owner decides; names must match one WhatsApp contact). Her task
 worker may run this script (scripts/nova/task.py), so the allow-list is the guard against calling the wrong person.
 """
-import argparse, json, re, subprocess, sys, time
+import argparse, json, os, re, subprocess, sys, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -29,12 +29,17 @@ def run(cmd, timeout):
 
 
 def call_one(who, brief, max_s):
-    p = run([sys.executable, "-u", "scripts/wa_call.py", who, "--brief", brief, "--max", str(max_s)], max_s + 240)
+    # a briefed call is self-contained: no back-office hand-offs (they add seconds of silence, e.g. at "hello")
+    env = dict(os.environ, LIVE_CLAUDE_TOOL=os.environ.get("NOVA_CALL_DESK", "0"))
+    p = subprocess.run([sys.executable, "-u", "scripts/wa_call.py", who, "--brief", brief, "--max", str(max_s)],
+                       cwd=REPO, capture_output=True, text=True, timeout=max_s + 240, env=env)
     out = p.stdout + p.stderr
     lines = [re.sub(r"^\S+ \[[\d:.]+\] ", "", l).strip() for l in out.splitlines()
              if re.search(r"\] (AI|CALLER)\b", l)]
     answered = any(l.startswith("CALLER") for l in lines)
     m = re.search(r"(\S*/scripts/calls/\d{8}_\d{6})", out)
+    if m and Path(m.group(1)).is_dir():      # the full log next to the recording (call_diag.py reads it)
+        (Path(m.group(1)) / "call.log").write_text(out[-400000:])
     return {"who": who, "answered": answered, "lines": lines[-80:], "call_dir": m.group(1) if m else "",
             "error": "" if p.returncode == 0 else out.strip().splitlines()[-1:][0][:300] if out.strip() else "failed"}
 
@@ -61,7 +66,7 @@ def main():
             r = run([sys.executable, "scripts/wa_msg.py", who, a.message.replace("{first}", who.split()[0])], 120)
             tries.append({"who": who, "messaged": r.returncode == 0})
             time.sleep(a.wait)
-        res = call_one(who, brief, a.max)
+        res = call_one(who, brief.replace("{first}", who.split()[0]), a.max)
         tries.append(res)
         if res["answered"]:
             break

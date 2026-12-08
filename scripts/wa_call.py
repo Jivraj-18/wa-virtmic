@@ -100,8 +100,10 @@ def main():
         aa.log(f"dialing {name} (+{num}) - agent waits for them to speak first")
         time.sleep(2)
         aa.handle_call(page, str(aa.HERE / "greeting.wav"), a.max, "realtime", None, name, speak_first=False, engine=a.engine,
-                       extra_instructions="\nThis is an OUTGOING call you placed. Wait for the other person to "
-                                          "say hello, then introduce yourself briefly. Ignore ringing tones."
+                       extra_instructions="\nThis is an OUTGOING call you placed. Ignore ringing tones. The MOMENT "
+                                          "the other person says anything (hello, haan, bolo, yes, ji), answer AT "
+                                          "ONCE - no pause, no tools: one short sentence with who you are and why "
+                                          "you're calling. If they greet you in Hindi, speak Hindi."
                                           + (f"\nCall brief: {a.brief}" if a.brief else ""))
     return 0
 
