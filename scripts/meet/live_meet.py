@@ -281,6 +281,8 @@ class MeetLiveAgent(LiveAgent):
         self.log(f"live: delegation {json.dumps(ev)[:600]}")
         # A hand-off carries NO request text (only id/type/target, seen 2026-11-25): what she wants comes from the
         # conversation. Fast path for her own Meet controls: the newest words to her ("Nova, unmute yourself").
+        fl = getattr(self.maya, "floor", None) if self.maya else None
+        show = ((fl or {}).get("x") or {}).get("show_url") if fl and not fl.get("spoken") else None
         rep = self.maya.report_for_handoff() if self.maya else None
         if rep is not None:      # called on with her hand up: she says the report herself, live
             if self.maya.unmute:   # the host may have muted her: she unmutes for her report
@@ -288,6 +290,24 @@ class MeetLiveAgent(LiveAgent):
                     self.maya.event("unmute", ok=await self.maya.unmute())
                 except Exception as e:
                     self.log(f"live: unmute failed: {e}")
+            if show and getattr(self.maya, "present_url", None):   # finished work with a link: show it on screen
+                if dc.readyState == "open":
+                    dc.send(json.dumps({"type": "session.thinking.append", "delegation_id": did,
+                                        "content": "You're putting your work on screen (a few seconds); say one short "
+                                                   "line like \"let me share my screen\", then wait."}))
+                try:
+                    scr = await self.maya.present_url(show, (fl["x"] or {}).get("show_repo") or "")
+                except Exception as e:
+                    self.log(f"live: present_url failed: {type(e).__name__}: {e}")
+                    scr = None
+                self.maya.event("present_report", url=show, ok=bool(scr))
+                if scr and dc.readyState == "open":    # from now on: the presenting rules (one append <= 500 tokens)
+                    from demo.director import DEMO_RULES
+                    dc.send(json.dumps({"type": "session.instructions.append", "delegation_id": did,
+                                        "content": DEMO_RULES.strip()[:1900]}))
+                if scr:
+                    rep = ("You are now PRESENTING your screen with the result open, so everyone sees it while you "
+                           "talk; name things on it as you explain. ON SCREEN:\n" + scr[:1200] + "\n\n" + rep)
             if dc.readyState == "open":
                 dc.send(json.dumps({"type": "session.commentary.append", "delegation_id": did, "content": rep}))
             return
@@ -295,13 +315,6 @@ class MeetLiveAgent(LiveAgent):
             heard = (self._buf.get("CALLER") or "").strip() or next(
                 (l.split(": ", 1)[1] for l in reversed(self._lines) if l.startswith("CALLER: ")), "")
             said = await self.maya.control(heard) if heard and len(heard.split()) <= 14 else None
-            d0 = getattr(self.maya, "director", None)
-            if not said and d0 is not None and not d0.sharing:
-                # a demo is ready but not on screen: asked to show it (any length), or she said she'd put it up
-                mine = (self._buf.get("AI") or "").strip() or next(
-                    (l.split(": ", 1)[1] for l in reversed(self._lines) if l.startswith("AI: ")), "")
-                if any(SHOW_RX.search(x or "") for x in (heard, mine)):
-                    said = await self.maya.control("share my screen")
             if said:
                 if dc.readyState == "open":
                     dc.send(json.dumps({"type": "session.commentary.append", "delegation_id": did, "content": said}))
@@ -311,9 +324,10 @@ class MeetLiveAgent(LiveAgent):
             if dc.readyState == "open":
                 dc.send(json.dumps({"type": f"session.{kind}.append", "delegation_id": did, "content": content}))
         d = getattr(self.maya, "director", None) if self.maya else None
-        if d is not None and d.sharing:      # presenting: the screen first (her hands), the back office otherwise
-            send("thinking", "Your hands are on it (about a second). If you haven't yet, say ONE short line like "
-                             "\"let me show you\", then wait.")
+        if d is not None:      # a demo is ready: her hands decide by meaning (present / stop / act), else back office
+            d.present_fn = getattr(self.maya, "present", None)
+            send("thinking", "Checking that (a second or two). If you haven't yet, say ONE short line like "
+                             "\"sure, one moment\", then wait.")
             t0 = time.time()
             # GPT-Live often hands off BEFORE the person finished their sentence (2026-12-07 sim: the hands saw only
             # "Quick question:" and called it not-a-screen request): wait until their words stop (max 2.5 s)
@@ -346,12 +360,6 @@ class MeetLiveAgent(LiveAgent):
         if self.maya:
             self.maya.event("desk", ok=ok, text=text, s=round(time.time() - t0, 1))
         send("commentary", text if ok else "Sorry, my back office ran into a problem with that.")
-
-
-# "share your screen", "put my screen up", "pull up the app", "show us the invoices", "start the demo", "let me show you"
-SHOW_RX = re.compile(r"\b(share|present|put|bring|pull)\b.{0,25}\b(screen|app|demo|it up|up)\b|\bscreen up\b"
-                     r"|\bshow (us|me|them|everyone|you)\b|\b(start|begin|do) (the |a |your )?(demo|presentation)\b"
-                     r"|\blet me show\b", re.I)
 
 
 def demo_rules(director) -> str:

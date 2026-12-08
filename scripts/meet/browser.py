@@ -856,6 +856,21 @@ def _cmd_join(a):
             print(f"nova: {'present' if on else 'stop presenting'} -> {ok}", flush=True)
             return ok
 
+        async def present_url(url, repo=""):
+            """Called on for finished work: open its link in the demo tab and share it. A Pages site that is still
+            building (404) -> the repo instead. Returns the screen (voice view) or None."""
+            from demo.director import voice_view
+            d = await demo_open(url, demo["d"].notes if demo["d"] else "")
+            if state.get("maya"):
+                state["maya"].director = d
+            scr = await d.hands.state()
+            if re.search(r"\b404\b|There isn't a GitHub Pages site here|File not found", scr) and repo:
+                await d.hands.goto(f"https://github.com/{repo}")
+                await asyncio.sleep(1.0)
+                scr = await d.hands.state()
+            ok = d.sharing or await present(True)
+            return voice_view(scr) if ok else None
+
         async def presenter():
             """`nova present` requests (flag file), checked every second."""
             while True:
@@ -1055,6 +1070,7 @@ def _cmd_join(a):
                             chat_post=post, suggest_interval=a.suggest_interval, history=history,
                             director=demo["d"])
                 maya.present = present
+                maya.present_url = present_url
                 maya.meeting_url, maya.meeting_title = a.url, a.title or ""
                 maya.chat_send = lambda text: send_chat(page, text)
                 maya.unmute = lambda: unmute(page)

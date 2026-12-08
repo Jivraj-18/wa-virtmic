@@ -66,6 +66,22 @@ async def demo_state():
         await h.close()
 
 
+REPORT_MODE = "--report" in sys.argv     # her hand is up for finished work; when called on she presents it
+REPORT_LINES = [
+    ("Anand", "onyx", "Okay team, let's continue. Kiran, how are the slides going?", 10, {},
+     lambda st: True, "(hand goes up)"),
+    ("Kiran", "echo", "Almost done, two more screenshots.", 8, {}, lambda st: True, "(waiting)"),
+    ("Anand", "onyx", "Nova, I see your hand. Go ahead.", 30, {},
+     lambda st: st["sharing"] and "demo_app" in st["url"], "called on -> presents work"),
+    ("Anand", "onyx", "Nice. Which invoice is overdue there?", 20, {},
+     lambda st: "globex" in st["said"].lower(), "question on screen"),
+    ("Anand", "onyx", "Great work Nova. You can stop sharing.", 14, {},
+     lambda st: not st["sharing"], "stopped presenting"),
+]
+if REPORT_MODE:
+    LINES = REPORT_LINES
+
+
 def main():
     scratch = Path(os.environ.get("NOVA_SIM_DIR", tempfile.gettempdir())) / "nova_demo_sim"
     audio_dir = scratch / "audio"; audio_dir.mkdir(parents=True, exist_ok=True)
@@ -78,11 +94,18 @@ def main():
                NOVA_ANNOUNCE=str(run / "announce.json"), NOVA_WORK=str(run / "work"), NOVA_PROJECTS=str(run / "projects.json"), NOVA_TASK_REQUESTERS="nobody-in-this-sim",
                NOVA_ENGINE="live")
     (run / "announce.json").write_text("[]")
+    if REPORT_MODE:   # finished work waiting for Anand: hand up, then presented when he gives her the floor
+        (run / "announce.json").write_text(json.dumps([{
+            "id": "sim-work", "title": "SIM", "wait_for": "anand", "after_s": 0, "min_others": 1, "quiet_s": 3,
+            "raise_hand": True, "chat": False, "show_url": f"http://127.0.0.1:{S.PORT}/demo_app.html",
+            "text": "Anand, the invoicing demo you asked for is ready: a dashboard, an invoice list with overdue "
+                    "flags, a new-invoice form and settings for payment reminders."}]))
     nova = [sys.executable, str(REPO / "scripts/nova/nova.py")]
     t0 = time.time()
     r = subprocess.run(nova + ["join", f"http://127.0.0.1:{S.PORT}/abc-defg-hij", "--title", "SIM demo",
-                               "--alone-leave", "15", "--demo", f"http://127.0.0.1:{S.PORT}/demo_app.html",
-                               "--demo-notes", str(run / "notes.txt")], env=env, cwd=REPO, capture_output=True, text=True)
+                               "--alone-leave", "15"] + ([] if REPORT_MODE else [
+                               "--demo", f"http://127.0.0.1:{S.PORT}/demo_app.html",
+                               "--demo-notes", str(run / "notes.txt")]), env=env, cwd=REPO, capture_output=True, text=True)
     print(r.stdout.strip()[-300:])
     snaps, sharing, seen_end = {}, False, set()
     while time.time() - t0 < 600:
@@ -124,7 +147,10 @@ def main():
         st = dict(snaps.get(i, {"url": "", "map": "", "sharing": None}))
         st["said"] = "\n".join(said_lines)
         sp, _, text, _, _, check, what = LINES[i]
-        good = (bool(spoke) or what == "starts explaining" and bool(barge)) and check(st)
+        if what.startswith("("):          # a line not meant for her: she must stay quiet
+            good = not spoke
+        else:
+            good = (bool(spoke) or what == "starts explaining" and bool(barge)) and check(st)
         ok_n += good
         lat = f"first word {spoke[0] - ends.get(i, spoke[0]):+.1f}s" if spoke else "SILENT"
         out.append(f"{'PASS' if good else 'FAIL'}  {what:24} {lat:18} {sp}: {text[:60]}")

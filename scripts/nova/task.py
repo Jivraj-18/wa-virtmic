@@ -294,7 +294,10 @@ def queue_report(meta, res, d):
     first = (meta.get("requester") or "").split()[0].lower() if meta.get("requester") else ""
     item = {"id": f"task-{meta['id']}", "title": None, "url": meta.get("meeting_url"), "text": say,
             "chat_text": ("" if q else (res.get("chat") or "").strip()), "question_for_task": meta["task"] if q else "", "after_s": 0, "min_others": 1, "quiet_s": 3, "chat": True,
-            "added": time.time(), "wait_for": first, "raise_hand": True, "task": meta["id"]}
+            "added": time.time(), "wait_for": first, "raise_hand": True, "task": meta["id"],
+            # shown on her screen when she is called on (screen-share demos): the site, else the repo
+            "show_url": "" if q else (res.get("url") or (f"https://github.com/{res['repo']}" if res.get("repo") else "")),
+            "show_repo": "" if q else (res.get("repo") or "")}
     try:
         import speak
         wav = B.ANNOUNCE.parent / "announce_audio" / f"{item['id']}.wav"

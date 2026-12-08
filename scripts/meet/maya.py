@@ -241,6 +241,7 @@ class Maya:
         self.log = log
         self.director = director   # scripts/demo/director.Director when a demo tab is ready (screen-share demos)
         self.present = None        # async fn(on: bool) -> bool: start / stop presenting the demo tab in Meet
+        self.present_url = None    # async fn(url, repo) -> screen text: open a link in the demo tab and present it
         self.history = list(history or [])   # "who said what" lines; survives reconnects (passed to the next Maya)
         self.leave_requested = False
         self.meeting_url, self.meeting_title = "", ""
@@ -538,9 +539,7 @@ class Maya:
         plain button clicks, no back office. Returns what to tell her, or None if the request isn't one of these."""
         r = request.lower().strip()
         if True:
-            acts = [("unpresent", r"\bstop (sharing|presenting|the (screen ?share|presentation|demo))\b"),
-                    ("present", r"\b(share|present)\b.{0,20}\b(screen|tab|demo)\b|\bstart (the |your )?(demo|presentation)\b"
-                                r"|\bshow (us|me|them|everyone) (the |your |a )?(demo|app|screen|site|website|dashboard|prototype)\b"),
+            acts = [
                     ("leave", r"\bleave (the |this )?(call|meeting)\b|\b(drop|hang) (off|up)\b"),("lower", r"\b(lower|put down|take down)\b.*\bhand\b|\bhand\b.*\bdown\b"),
                     ("raise", r"\b(raise|put up)\b.*\bhand\b|\bhand\b.*\bup\b"),
                     ("unmute", r"\bunmute\b|\b(mic|microphone)\b.*\bon\b|turn on .*\b(mic|microphone)\b"),
