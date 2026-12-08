@@ -772,6 +772,19 @@ def spawn_memory_update(run_dir):
         print(f"maya: memory update not started: {e}")
 
 
+def spawn_followup(run_dir):
+    """After the meeting: queue work people asked her for that never became a task (scripts/nova/followup.py)."""
+    if os.environ.get("NOVA_SIM") == "1" and os.environ.get("NOVA_FOLLOWUP") != "1":
+        return    # simulations must not queue real work
+    try:
+        log = open(Path(run_dir) / "followup.log", "ab")
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve().parents[1] / "nova" / "followup.py"),
+                          str(run_dir)], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         start_new_session=True)
+    except Exception as e:
+        print(f"maya: followup not started: {e}")
+
+
 def spawn_notes(run_dir, log=print):
     """Post-meeting notes in a separate, detached process (never in the meeting loop)."""
     notes = Path(__file__).resolve().parents[1] / "nova" / "notes.py"
@@ -1153,6 +1166,7 @@ def _cmd_join(a):
             if os.environ.get("NOVA_NOTES") == "1" and (run_dir / "who_said_what.txt").stat().st_size:
                 spawn_notes(run_dir)
             spawn_memory_update(run_dir)
+            spawn_followup(run_dir)
 
     asyncio.run(go())
 
