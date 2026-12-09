@@ -392,7 +392,12 @@ def demo_rules(director) -> str:
     from demo.director import DEMO_RULES
     what = director.url or "your demo"
     notes = f"\nYOUR NOTES FOR THIS DEMO (follow the plan and style in them):\n{director.notes[:5000]}" if director.notes else ""
-    return (f"\n\nYOU HAVE A DEMO READY to show on screen: {what}.{notes}\nWhen someone asks you to show / demo it "
+    now = ""
+    if getattr(director, "sharing", False):   # a voice reconnect mid-demo must not forget the share (9 Dec rehearsal:
+        now = ("\nRIGHT NOW YOU ARE SHARING YOUR SCREEN: everyone in the meeting sees your demo tab. You were in the "
+               "middle of the demo when your connection dropped; carry on from where the conversation was, and never "
+               "say you are not sharing.")    # she said "I'm not showing anything right now")
+    return (f"\n\nYOU HAVE A DEMO READY to show on screen: {what}.{notes}{now}\nWhen someone asks you to show / demo it "
             "or to share your screen, hand off saying \"share my screen\"; \"stop sharing\" ends it." + DEMO_RULES)
 
 
