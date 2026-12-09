@@ -246,7 +246,8 @@ RX = {
     "raise": re.compile(r"^raise hand", re.I),
     "lower": re.compile(r"^lower hand", re.I),
     "share": re.compile(r"^(share screen|present now)", re.I),
-    "stop_share": re.compile(r"^stop (presenting|sharing)", re.I),
+    # real Meet 2026-12-09: the stop control's text is "cancel_presentation\nStop presenting" (icon name first), so no ^
+    "stop_share": re.compile(r"\bstop (presenting|sharing)\b|^you are presenting$", re.I),
     "share_tab": re.compile(r"^(a tab|a chrome tab)", re.I),    # older Meet: "Present now" menu
 }
 # Screen sharing without Chrome's picker: Chrome is launched with this flag and the demo tab is renamed to the marker
