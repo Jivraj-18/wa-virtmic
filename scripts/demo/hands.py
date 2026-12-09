@@ -288,7 +288,7 @@ class Hands:
         await self.settle()
         return f"clicked [{i}] \"{info.get('text', '')}\"\n" + await self.changes(before)
 
-    async def settle(self, quiet_ms=300, max_ms=3000):
+    async def settle(self, quiet_ms=250, max_ms=1500):
         try:
             await self.js(f"__nova.settle({quiet_ms}, {max_ms})", timeout=max_ms / 1000 + 5)
         except CDPError:

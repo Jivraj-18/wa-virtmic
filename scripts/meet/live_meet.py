@@ -252,6 +252,23 @@ class MeetLiveAgent(LiveAgent):
                 self.on_line(who, text.strip())
             except Exception as e:
                 self.log(f"on_line hook failed: {type(e).__name__}: {e}")
+        # presenting: what she just SAID she'd do on screen happens even if she didn't hand off
+        d = getattr(self.maya, "director", None) if self.maya else None
+        if who == "AI" and d is not None and d.sharing and len(text.split()) >= 2 and \
+                time.time() - getattr(self, "_last_delegation", 0) > 4:
+            async def follow():
+                try:
+                    out = await d.follow_through(self._demo_convo())
+                    st = d.stats[-1] if d.stats else {}
+                    if out is not None and st.get("do"):
+                        self.say("TOOL", f"hands (her words) in {st.get('total_ms', 0) / 1000:.1f}s: {st.get('do')}")
+                        self.maya.event("demo_hands", own=True, **{k: v for k, v in st.items() if k != "do"}, do=st.get("do"))
+                except Exception as e:
+                    self.log(f"live: follow-through failed: {type(e).__name__}: {e}")
+            try:
+                asyncio.get_running_loop().create_task(follow())
+            except RuntimeError:
+                pass
 
     def _demo_convo(self):
         """The conversation for her demo hands: HEARD (people) / NOVA lines, newest last, unfinished lines too."""
@@ -278,6 +295,7 @@ class MeetLiveAgent(LiveAgent):
 
     async def _delegate(self, ev, dc):
         did = (ev.get("delegation") or {}).get("id")
+        self._last_delegation = time.time()     # her words right around a hand-off are already being acted on
         self.log(f"live: delegation {json.dumps(ev)[:600]}")
         # A hand-off carries NO request text (only id/type/target, seen 2026-11-25): what she wants comes from the
         # conversation. Fast path for her own Meet controls: the newest words to her ("Nova, unmute yourself").
@@ -373,7 +391,7 @@ def demo_rules(director) -> str:
     """Instructions for a meeting where Nova has a demo tab ready (scripts/demo/director.py)."""
     from demo.director import DEMO_RULES
     what = director.url or "your demo"
-    notes = f"\nWhat it is: {director.notes[:800]}" if director.notes else ""
+    notes = f"\nYOUR NOTES FOR THIS DEMO (follow the plan and style in them):\n{director.notes[:5000]}" if director.notes else ""
     return (f"\n\nYOU HAVE A DEMO READY to show on screen: {what}.{notes}\nWhen someone asks you to show / demo it "
             "or to share your screen, hand off saying \"share my screen\"; \"stop sharing\" ends it." + DEMO_RULES)
 

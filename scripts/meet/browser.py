@@ -1013,13 +1013,21 @@ def _cmd_join(a):
             pending = due_announcements(a.title or "", a.url)
             if pending:
                 print(f"nova: {len(pending)} announcement(s) queued for this meeting")
+            gone_since = None
             while True:
                 route_streams(a.port)
                 st = await meet_state(page)
                 others = others_count(st)
                 write_state(others=others, names=st.get("names", []), mic=st.get("mic"), cam=st.get("cam"))
+                # one "not in the call" reading is not enough: 9 Dec rehearsal, a single bad reading right after a
+                # voice reconnect made her leave while Jivraj was still there. It must hold ~15 s (or Meet says ended)
                 if not st.get("in_call") and not st.get("error"):
-                    return stop("meeting_ended")
+                    gone_since = gone_since or time.time()
+                    if st.get("ended") or time.time() - gone_since > 15:
+                        print(f"nova: not in the call for {time.time() - gone_since:.0f}s ({st.get('url', '')[:60]}) - leaving")
+                        return stop("meeting_ended")
+                else:
+                    gone_since = None
                 if LEAVE_FLAG.exists():
                     return stop("leave_requested")
                 if others is not None:

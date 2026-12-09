@@ -27,7 +27,7 @@ MAX_STEPS = 5
 SHARE_MARK = "NOVA-DEMO-SHARE"                          # = browser.SHARE_MARK (Chrome flag picks this tab)
 
 HANDS_PROMPT = """You are the HANDS of {name}, who is giving a LIVE product demo in a video meeting, sharing one
-browser tab. {name}'s voice just handed off to you. Decide what should happen on the shared screen RIGHT NOW and do it
+browser tab. {focus} Decide what should happen on the shared screen RIGHT NOW and do it
 with commands. Everyone sees what you do, so act like a calm human presenter.
 
 {sharing}
@@ -44,6 +44,10 @@ Decide by MEANING (any wording, any language), from the newest request and what 
   "" if the turn is only about the screen. Example: "stop sharing. Make the flow simpler and use a real phone
   system. Any questions?" -> present "stop", also "Anand: redo the demo simpler, call via a real telephone system;
   asks if she has questions". Her back office handles "also", so never drop it.
+- WHILE SHE IS PRESENTING, anything about the demo itself - the app, its tabs/sections/sets, its buttons, playing,
+  pausing, trying something, "what is this for", "go through the next tabs" - is screen: true, never the back office.
+  A walk-through ("go through the tabs one by one") = open the FIRST one now and set "more": true; you'll be called
+  again to continue with the next.
 - Starting to present with no SPECIFIC request ("demo the app", "what did you build?"): "do" is [] - she gives an
   overview first. Only a specific ask ("show me the invoices") gets commands right away.
 
@@ -252,9 +256,17 @@ class Director:
             await asyncio.sleep(0.12)
 
     # ---- planning (the model) -------------------------------------------------------------------------------
-    async def _plan(self, convo, screen, done=()):
+    FOCUS_HANDOFF = "{name}'s voice just handed off to you."
+    FOCUS_OWN = ("{name} just SAID the newest {upper} line while presenting, WITHOUT handing off to you. If that line "
+                 "commits to or describes something on the screen that the screen does NOT show yet ('pausing', "
+                 "'let me switch to the traffic clip', 'here is the nature clip', 'I'll play the siren'), do it now. "
+                 "If the screen already shows it, or the line is only talk or a question to them, \"do\" is []. "
+                 "In this mode \"present\" is always null and \"also\" is \"\".")
+
+    async def _plan(self, convo, screen, done=(), own=False):
         pointed = f"[{self.hands.pointed}]" if self.hands.pointed else "nothing yet"
         prompt = HANDS_PROMPT.format(
+            focus=(self.FOCUS_OWN if own else self.FOCUS_HANDOFF).format(name=NAME, upper=NAME.upper()),
             name=NAME, upper=NAME.upper(), steps=MAX_STEPS, pointed=pointed, screen=screen,
             sharing=("SHE IS PRESENTING this tab now: everyone sees it." if self.sharing else
                      "SHE IS NOT PRESENTING YET: this demo tab is open and ready, but nobody sees it until she starts."),
@@ -338,6 +350,18 @@ class Director:
         return None
 
     # ---- a hand-off -> the screen -------------------------------------------------------------------------
+    async def follow_through(self, convo: list[str]) -> str | None:
+        """Her own words while presenting: she SAID she'd pause / switch / play something but didn't hand off
+        (9 Dec rehearsal: "Sure, pausing" twice, nothing happened). The model checks her newest line against the
+        screen and does what she promised. Skipped while the hands are busy (a hand-off is already acting)."""
+        if not self.sharing or self.busy.locked():
+            return None
+        self._own = True
+        try:
+            return await self.handle(convo)
+        finally:
+            self._own = False
+
     async def handle(self, convo: list[str], progress=None) -> str | None:
         """convo: recent lines like 'HEARD: ...' / 'NOVA: ...'. Returns what her voice should know (the screen
         now), or None when the hand-off isn't about the screen. progress(text): optional, called with what the
@@ -358,7 +382,9 @@ class Director:
         intro = ""
         if cmds is None:
             how = "model"
-            plan = await self._plan(convo, screen)
+            plan = await self._plan(convo, screen, own=getattr(self, "_own", False))
+            if getattr(self, "_own", False):
+                plan["present"], plan["also"] = None, ""
             model_ms = plan["ms"]
             pres = plan.get("present")
             self.also = str(plan.get("also") or "").strip()
@@ -423,7 +449,7 @@ class Director:
                 break
             if progress:
                 progress("Your hands: " + "; ".join(results[-2:]) + ". Still working on it.")
-            plan = await self._plan(convo, await self.hands.state(), done)
+            plan = await self._plan(convo, await self.hands.state(), done, own=getattr(self, "_own", False))
             model_ms += plan["ms"]
             cmds = [str(c) for c in (plan.get("do") or [])][:MAX_STEPS]
             say = str(plan.get("say") or say)

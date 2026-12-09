@@ -2,7 +2,7 @@
 // built from the DOM + geometry, plus a visible cursor / highlight overlay for the people watching the shared tab.
 // Injected on every document (Page.addScriptToEvaluateOnNewDocument) and re-injected on demand; idempotent.
 (() => {
-  if (window.__nova && window.__nova.v === 1) return;
+  if (window.__nova && window.__nova.v === 2) return;   // bump on every change: a tab keeps the old copy otherwise
   const ids = new WeakMap(), byId = new Map();
   let next = 1;
   const OVERLAY = "nova-overlay";
@@ -469,12 +469,30 @@
     return true;
   }
   // Resolves when the DOM has been quiet for quietMs (or after maxMs): "the page finished reacting"
-  function settle(quietMs = 300, maxMs = 3000) {
+  // waits for REAL changes to stop (elements added/removed, things shown/hidden/enabled). Ticking text and style
+  // updates (a playhead, a timer, a progress bar) don't count: on a playing audio page they never stop (9 Dec).
+  function settle(quietMs = 250, maxMs = 1500) {
     return new Promise(res => {
       let t = setTimeout(done, quietMs);
       const hard = setTimeout(done, maxMs);
-      const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, quietMs); });
-      mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      const real = m => m.type === "childList" ? [...m.addedNodes, ...m.removedNodes].some(n => n.nodeType === 1)
+                                            : m.type === "attributes" && m.attributeName !== "style";
+      // an element that keeps changing (a clock re-rendered 60x a second) is ticking, not settling: ignore it
+      // (changes INSIDE nodes that were just added belong to their parent's change, so they count there)
+      const hits = new Map(), added = new WeakSet();
+      const fresh = n => { for (let i = 0; n && i < 4; i++, n = n.parentNode) if (added.has(n)) return true; return false; };
+      const ticking = m => { const c = (hits.get(m.target) || 0) + 1; hits.set(m.target, c); return c > 3; };
+      const mo = new MutationObserver(ms => {
+        let moved = false;
+        for (const m of ms) {
+          if (fresh(m.target)) continue;
+          if (m.type === "childList") m.addedNodes.forEach(x => added.add(x));
+          if (real(m) && !ticking(m)) moved = true;
+        }
+        if (moved) { clearTimeout(t); t = setTimeout(done, quietMs); }
+      });
+      mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true,
+                                             attributeFilter: ["hidden", "open", "disabled", "aria-hidden", "aria-expanded", "aria-modal"] });
       function done() { mo.disconnect(); clearTimeout(t); clearTimeout(hard); res(true); }
     });
   }
@@ -507,7 +525,7 @@
   }
   function read(i, n = 1500) { const e = i ? el(i) : document.querySelector("main") || document.body; return e ? clean(e.innerText, n) : null; }
 
-  window.__nova = { v: 1, snapshot, find, mentioned, moveTo, ripple, highlight, aim, scroll, settle, setValue, spotlight, unspotlight, info, read, covered,
+  window.__nova = { v: 2, snapshot, find, mentioned, moveTo, ripple, highlight, aim, scroll, settle, setValue, spotlight, unspotlight, info, read, covered,
                     cursor: () => ({ x: cur.x, y: cur.y }), overlay };
   if (document.body) overlay(); else addEventListener("DOMContentLoaded", overlay);
 })();
