@@ -60,13 +60,17 @@ async def run():
     # interruption: someone starts talking while the hands fill a form -> they stop after the current step
     await d.hands.do("click Invoices")
     task = asyncio.create_task(d.handle(["HEARD: create an invoice for Hyundai, 900 euros please"]))
-    await asyncio.sleep(4.0)
+    for _ in range(100):   # interrupt as soon as the form is open (clicks take ~1 s now; a fixed wait missed it)
+        await asyncio.sleep(0.1)
+        if "Customer" in await d.hands.state():
+            break
     d.on_client_words("wait wait, sorry, one question first", time.time())
     out = await task
     st = d.stats[-1]
     good = st.get("stopped") and "STOPPED" in out
     fails += not good
     print(f"\n{'PASS' if good else 'FAIL'} interrupted mid-action -> stopped after {st['do']}")
+    print("   ", st, "|", (out or "")[:300])
     print("progress notes for her voice:", notes[:3])
     # guard: the hands never save / delete unless a person asked for exactly that
     await d.hands.do("click 'New invoice'")
