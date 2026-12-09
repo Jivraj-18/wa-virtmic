@@ -398,6 +398,37 @@
     return true;
   }
 
+  // Spotlight: show ONLY one element in the shared tab (everything else hidden, the element centred and enlarged
+  // to fit) - a tab share can't crop to an element, so the page does it. unspotlight() restores the page.
+  const SPOT_ATTR = "data-nova-spot";
+  function unspotlight() {
+    document.querySelectorAll("[" + SPOT_ATTR + "]").forEach(x => { x.style.removeProperty("transform"); x.style.removeProperty("transform-origin"); x.removeAttribute(SPOT_ATTR); });
+    document.getElementById("nova-spot-css")?.remove();
+    return true;
+  }
+  async function spotlight(i) {
+    const e = el(i); if (!e) return null;
+    unspotlight();
+    const st = document.createElement("style"); st.id = "nova-spot-css";
+    st.textContent = `html{background:#111!important}[${SPOT_ATTR}=hide]{visibility:hidden!important}[${SPOT_ATTR}=keep]{visibility:visible!important}`;
+    document.head.appendChild(st);
+    // hide siblings along the path to the element, so only it (and its content) stays visible
+    for (let n = e; n && n !== document.body; n = n.parentElement)
+      for (const sib of n.parentElement ? n.parentElement.children : [])
+        if (sib !== n && sib.id !== OVERLAY && !/^(SCRIPT|STYLE|LINK)$/.test(sib.tagName)) sib.setAttribute(SPOT_ATTR, "hide");
+    e.setAttribute(SPOT_ATTR, "keep");
+    e.scrollIntoView({ block: "center", inline: "center" });
+    await new Promise(r => frame(() => r()));
+    const r = e.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      const k = Math.min(innerWidth * 0.92 / r.width, innerHeight * 0.92 / r.height, 2.5);
+      const dx = innerWidth / 2 - (r.left + r.width / 2), dy = innerHeight / 2 - (r.top + r.height / 2);
+      e.style.transformOrigin = "center center";
+      e.style.transform = `translate(${dx}px,${dy}px) scale(${k})`;
+    }
+    return { w: Math.round(r.width), h: Math.round(r.height) };
+  }
+
   // Where to aim on an element (its centre, clipped to the viewport), after making sure it's on screen
   async function aim(i, scroll = true) {
     const e = el(i); if (!e) return null;
@@ -476,7 +507,7 @@
   }
   function read(i, n = 1500) { const e = i ? el(i) : document.querySelector("main") || document.body; return e ? clean(e.innerText, n) : null; }
 
-  window.__nova = { v: 1, snapshot, find, mentioned, moveTo, ripple, highlight, aim, scroll, settle, setValue, info, read, covered,
+  window.__nova = { v: 1, snapshot, find, mentioned, moveTo, ripple, highlight, aim, scroll, settle, setValue, spotlight, unspotlight, info, read, covered,
                     cursor: () => ({ x: cur.x, y: cur.y }), overlay };
   if (document.body) overlay(); else addEventListener("DOMContentLoaded", overlay);
 })();

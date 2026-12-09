@@ -51,6 +51,7 @@ Commands (n = the [n] number in the screen map):
   click n | type n "text" | type n "text" --enter | press KEY (Enter, Escape, Tab, ArrowDown, ctrl+a)
   scroll down | scroll up | scroll top | scroll bottom | scroll n (bring n into view)
   point n (move the cursor there) | highlight n (glow around it, to show it without clicking)
+  spotlight n (share ONLY that element: the rest of the page is hidden) | unspotlight (whole page again)
   select n "option" (dropdowns) | back | goto URL (opens in THIS tab)
 Rules:
 - Do what the NEWEST request asks: the client's ("can you show...", "what happens if...", "try it with ...") or what
@@ -66,6 +67,8 @@ Rules:
   her words by itself. Never highlight a list of things one after another.
 - "Where is X / how would I do X?" = SHOW it: go there and highlight it; don't change or toggle it unless they ask
   you to actually do it.
+- "Share / show only this part (the chart, the table, the form)": spotlight n. When they want the whole page again,
+  unspotlight. Use it only when asked or when one element is clearly the point.
 - "that / this / it" = what the cursor is on ({pointed}).
 - Never do irreversible things (pay, delete, send emails or messages, change accounts or passwords) unless the
   client explicitly asked for exactly that in this conversation. Don't press a final "Save"/"Submit" unless asked or
@@ -171,10 +174,26 @@ class Director:
             finally:
                 await b.close()
             self.target = r["targetId"]
+            await self._clean_window()
             await asyncio.sleep(0.5)
         await self.hands.attach(self.target, url if url != "about:blank" else None)
         self.log(f"demo: tab ready {url}")
         return self
+
+    async def _clean_window(self):
+        """Fullscreen the demo window: no tab strip / address bar / infobars at the top of the shared tab.
+        NOVA_DEMO_FULLSCREEN=0 turns it off. Best effort: a refused call just leaves the normal window."""
+        if os.environ.get("NOVA_DEMO_FULLSCREEN", "1") == "0":
+            return
+        try:
+            b = await CDP.connect(_http(self.port, "/json/version")["webSocketDebuggerUrl"])
+            try:
+                w = await b.send("Browser.getWindowForTarget", targetId=self.target)
+                await b.send("Browser.setWindowBounds", windowId=w["windowId"], bounds={"windowState": "fullscreen"})
+            finally:
+                await b.close()
+        except Exception as e:
+            self.log(f"demo: fullscreen skipped: {e}")
 
     async def close(self, close_tab=False):
         await self.hands.close()

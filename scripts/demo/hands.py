@@ -12,7 +12,7 @@ own Playwright connection stays on the Meet tab.
     python -m scripts.demo.hands click "Export"         # by label (fuzzy) or by number: click 5
     python -m scripts.demo.hands repl                   # one command per line on stdin (what a driver uses)
 Commands: state [chars] | find <text> | point <t> | click <t> | type <t> <text> [--enter] | press <key>
-          | scroll down|up|top|bottom|<t> | highlight <t> | select <t> <option> | read [<t>] | back | forward
+          | scroll down|up|top|bottom|<t> | highlight <t> | spotlight <t> | unspotlight | select <t> <option> | read [<t>] | back | forward
           | goto <url> | tabs | tab <n|text> | follow <spoken words> | changes
 """
 import argparse, asyncio, itertools, json, os, random, re, shlex, sys, time, urllib.request
@@ -241,6 +241,19 @@ class Hands:
         info = await self.js(f"__nova.info({i})") or {}
         return f"highlighted [{i}] \"{info.get('text', '')}\"" + (f" (row \"{info['row']}\")" if info.get("row") else "")
 
+    async def spotlight(self, target):
+        """Show only this element in the shared tab (a tab share can't crop to an element)."""
+        i = await self.resolve(target)
+        r = await self.js(f"__nova.spotlight({i})")
+        if not r:
+            raise CDPError(f"[{i}] is gone from the page")
+        info = await self.js(f"__nova.info({i})") or {}
+        return f"spotlight on [{i}] \"{info.get('text', '')}\" ({r['w']}x{r['h']}); 'unspotlight' shows the whole page again"
+
+    async def unspotlight(self):
+        await self.js("__nova.unspotlight()")
+        return "whole page visible again"
+
     async def follow(self, spoken):
         """Speech following: point at the visible thing the words name (no click, no model). None if nothing."""
         m = await self.js(f"__nova.mentioned({json.dumps(spoken)})")
@@ -398,6 +411,10 @@ class Hands:
             return f"pointing at [{i}]"
         if c == "highlight":
             return await self.highlight(arg)
+        if c == "spotlight":
+            return await self.spotlight(arg)
+        if c == "unspotlight":
+            return await self.unspotlight()
         if c == "click":
             return await self.click(arg)
         if c == "type":
