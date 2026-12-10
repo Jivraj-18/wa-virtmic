@@ -107,8 +107,16 @@ def chat(prompt):
     body["reasoning_effort"] = os.environ.get("REPLAY_EFFORT", "medium")
     req = urllib.request.Request(gateway.base() + "/openai/v1/chat/completions", data=json.dumps(body).encode(),
                                  headers={**gateway.auth_header(), "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=600) as r:
-        return json.loads(json.load(r)["choices"][0]["message"]["content"])
+    import time, urllib.error as _ue
+    for i in range(6):   # the gateway answers 429 when busy
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                return json.loads(json.load(r)["choices"][0]["message"]["content"])
+        except _ue.HTTPError as e:
+            if e.code != 429 or i == 5:
+                raise
+            print(f"  429, retrying in {10 * (i + 1)}s", file=sys.stderr)
+            time.sleep(10 * (i + 1))
 
 
 def ground(decisions, ms):
@@ -146,6 +154,23 @@ def ground(decisions, ms):
     return out
 
 
+BG_PROMPT = """For each decision below (from Straive's Innovation Team meetings, led by Anand Subramanian), write "background":
+2 short plain sentences for an outsider with NO context - what the thing is and why it came up. Use only what the steps and
+quotes say; don't invent. Also fix "who" per step if captions misspelled a name (Nova, Anand, Hritik, Jivraj, Atharva...).
+JSON only: {"decisions":[{"title":"<same title>","background":"..."}]}
+DECISIONS:
+"""
+
+
+def backgrounds(decisions):
+    slim = [{"title": d["title"], "question": d["question"], "now": d["now"],
+             "steps": [{"date": s["label"], "who": s["who"], "headline": s["headline"], "quote": s["quote"][:300]}
+                       for s in d["steps"]]} for d in decisions]
+    got = {x.get("title"): x.get("background", "") for x in chat(BG_PROMPT + json.dumps(slim)).get("decisions", [])}
+    for d in decisions:
+        d["background"] = got.get(d["title"], "")
+
+
 def render(data):
     page = (Path(__file__).parent / "page.html").read_text()
     (OUT / "index.html").write_text(page.replace("/*DATA*/null", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")))
@@ -154,6 +179,11 @@ def render(data):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    if "--background" in sys.argv:   # add the outsider background to the existing data.json
+        data = json.loads((OUT / "data.json").read_text())
+        backgrounds(data["decisions"])
+        (OUT / "data.json").write_text(json.dumps(data, indent=1, ensure_ascii=False))
+        return render(data)
     if "--render" in sys.argv:   # page only, from the existing data.json
         return render(json.loads((OUT / "data.json").read_text()))
     ms = load()
@@ -162,6 +192,7 @@ def main():
     body = "\n".join(f"{m['id']} {t} {who}: {text}" for m in ms for t, who, text in m["lines"])
     res = chat(PROMPT.format(n=len(ms), body=body))
     decisions = ground(res.get("decisions", []), ms)
+    backgrounds(decisions)
     data = {"built": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "meetings": [{"id": m["id"], "date": m["date"], "label": m["label"], "lines": len(m["lines"]),
                           "recording": m.get("recording")} for m in ms],

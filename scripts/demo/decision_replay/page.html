@@ -47,7 +47,8 @@
   .ctx p.hit { color:var(--ink); font:18px/1.45 Georgia, serif; border-left:4px solid var(--accent); padding:4px 0 4px 14px; }
   .ctx .who { font-weight:700; font-family:system-ui, sans-serif; font-size:13px; margin-right:6px; }
   .ctx .t { color:var(--muted); font:12px ui-monospace, monospace; margin-right:6px; }
-  a.play { display:inline-block; margin-top:8px; font:600 15px system-ui, sans-serif; color:var(--accent); }
+  .rec { margin:6px 0 0; font:600 13px system-ui, sans-serif; color:var(--accent); }
+  .bg { font:15px/1.45 system-ui, sans-serif; color:var(--ink); margin:0 0 8px; max-width:62ch; }
   .empty { color:var(--muted); font:16px system-ui, sans-serif; }
   footer { padding:0 40px 30px; color:var(--muted); font:13px system-ui, sans-serif; }
 </style>
@@ -61,11 +62,12 @@
 <main>
   <section>
     <p class="q" id="q"></p>
+    <p class="bg" id="bg"></p>
     <p class="now" id="now"></p>
     <div class="controls">
       <button id="prev" class="ghost">Back one step</button>
       <button id="next">Next step</button>
-      <button id="all" class="ghost">Show whole story</button>
+      <button id="all" class="ghost">Show all steps at once</button>
     </div>
     <ol class="track" id="track"></ol>
   </section>
@@ -93,6 +95,7 @@ function pick(i) { di = i; upto = -1; sel = -1; paintNav(); draw(); evidence(); 
 function draw() {   // builds the track once per decision: buttons stay the same elements (Nova's hands keep their ids)
   const d = DATA.decisions[di];
   $('q').textContent = d.question;
+  $('bg').textContent = d.background || '';
   $('now').innerHTML = `<b>Where it stands</b>${esc(d.now)}`;
   let last = '';
   $('track').innerHTML = d.steps.map((s, i) => {
@@ -118,8 +121,7 @@ function evidence() {
   if (!s) { $('ev').innerHTML = '<p class="empty">Click any step to see the exact words that prove it.</p>'; return; }
   const ctx = s.context.map(c => `<p class="${c.t === s.t ? 'hit' : ''}"><span class="t">${esc(c.t.slice(0,5))}</span>`
     + `<span class="who">${esc(c.who)}</span>${esc(c.text)}</p>`).join('');
-  const rec = s.recording ? `<a class="play" href="${esc(s.recording.url)}?t=${s.recording.at}" target="_blank" rel="noopener">`
-    + `▶ Watch this moment in the recording (${fmt(s.recording.at)})</a>` : '';
+  const rec = s.recording ? `<p class="rec">In the meeting recording at ${fmt(s.recording.at)}</p>` : '';
   $('ev').innerHTML = `<h2>Evidence · step ${sel+1} of ${d.steps.length}</h2><p class="meet">Innovation Team, ${esc(s.label)}</p>`
     + `<div class="ctx">${ctx}</div>${rec}`;
 }
@@ -129,6 +131,21 @@ $('next').onclick = () => {
 };
 $('prev').onclick = () => { if (upto < 0) upto = sel < 0 ? 0 : sel; upto = Math.max(0, upto - 1); sel = upto; paint(); evidence(); };
 $('all').onclick = () => { upto = -1; paint(); };
+window.novaView = () => {   // what Nova's voice needs: she cannot see the page, only this text
+  const d = DATA.decisions[di];
+  const out = [`DECISION REPLAY page. Decision shown: "${d.title}" - ${d.question}`];
+  if (d.background) out.push(`Background: ${d.background}`);
+  out.push(`Where it stands now: ${d.now}`);
+  out.push(upto < 0 ? 'All steps are visible:' : `Replaying step by step: steps 1-${upto + 1} of ${d.steps.length} shown so far:`);
+  d.steps.forEach((s, i) => { if (upto < 0 || i <= upto)
+    out.push(`  Step ${i + 1}${i === sel ? ' (SELECTED)' : ''}: ${s.label}, ${s.who}: "${s.headline}" - why: ${s.why}`); });
+  const s = d.steps[sel];
+  if (s) out.push(`EVIDENCE PANEL for step ${sel + 1} (${s.label}, ${s.t.slice(0, 5)}): ${s.who} said: "${s.quote}"`
+    + (s.recording ? ` (recording at ${fmt(s.recording.at)})` : ''));
+  else out.push('Evidence panel: empty (no step selected).');
+  out.push('Other decisions on the page: ' + DATA.decisions.filter((_, i) => i !== di).map(x => x.title).join('; '));
+  return out.join('\n');
+};
 nav(); pick(0);
 </script>
 </body>
